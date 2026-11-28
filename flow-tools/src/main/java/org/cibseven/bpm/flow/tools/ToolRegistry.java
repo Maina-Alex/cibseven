@@ -21,10 +21,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * One registry, reached from two routes: code-registered tools call {@link #register(Tool)}
  * directly (e.g. at Spring context startup); a config-registered route (Flow's connector model,
- * ported natively — not yet implemented here) would populate the same registry from configured
- * resources/operations. {@link ToolDelegate} and the AI Task's tool-calling loop both resolve
- * against this one instance, which is why it exposes a {@linkplain #getDefault() static default}:
- * {@link ToolDelegate} is wired via {@code camunda:class} and instantiated by unmanaged
+ * ported natively) populates the same registry from configured resources/operations — see
+ * {@code org.cibseven.bpm.flow.tools.jdbc.JdbcConnectorToolRegistrar} for the first real
+ * connector ported this way (one JDBC resource's {@code query} operations; the rest of Tier A/B
+ * stays out of scope for now). {@link ToolDelegate} and the AI Task's tool-calling loop both
+ * resolve against this one instance, which is why it exposes a {@linkplain #getDefault() static
+ * default}: {@link ToolDelegate} is wired via {@code camunda:class} and instantiated by unmanaged
  * reflection per execution, so it has no DI container to pull a registry from.
  */
 public class ToolRegistry {
