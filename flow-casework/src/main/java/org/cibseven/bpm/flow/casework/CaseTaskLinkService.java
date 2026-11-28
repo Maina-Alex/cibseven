@@ -32,13 +32,26 @@ public class CaseTaskLinkService {
   private final IdentityService identityService;
   private final TaskExtensionStore taskExtensionStore;
   private final CaseEventStore caseEventStore;
+  private final CaseAutomationDispatcher automationDispatcher;
 
   public CaseTaskLinkService(TaskService taskService, IdentityService identityService,
       TaskExtensionStore taskExtensionStore, CaseEventStore caseEventStore) {
+    this(taskService, identityService, taskExtensionStore, caseEventStore, null);
+  }
+
+  /**
+   * @param automationDispatcher may be {@code null} when this case's task completions should
+   *     never trigger case automation (most callers); a case-automation-enabled caller passes a
+   *     real {@link CaseAutomationDispatcher} instead.
+   */
+  public CaseTaskLinkService(TaskService taskService, IdentityService identityService,
+      TaskExtensionStore taskExtensionStore, CaseEventStore caseEventStore,
+      CaseAutomationDispatcher automationDispatcher) {
     this.taskService = taskService;
     this.identityService = identityService;
     this.taskExtensionStore = taskExtensionStore;
     this.caseEventStore = caseEventStore;
+    this.automationDispatcher = automationDispatcher;
   }
 
   public TaskExtension linkTask(String caseId, String taskId) {
@@ -66,6 +79,12 @@ public class CaseTaskLinkService {
 
     caseEventStore.record(updated.caseId(), currentActorId(),
         "Task '" + task.getName() + "' (" + taskId + ") completed with disposition '" + disposition + "'");
+
+    if (automationDispatcher != null) {
+      automationDispatcher.dispatch(updated.caseId(), CaseEventType.TASK_COMPLETED,
+          Map.of("triggeredByTaskId", taskId, "triggeredByDisposition", disposition));
+    }
+
     return updated;
   }
 
