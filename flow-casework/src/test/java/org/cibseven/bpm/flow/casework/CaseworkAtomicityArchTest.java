@@ -28,6 +28,10 @@ import com.tngtech.archunit.lang.ArchRule;
  * matching case-timeline entry, so nothing outside {@link CaseTaskLinkService} may call the
  * {@link TaskExtensionStore} write methods directly. Same unenforced-by-compiler gap class as
  * `docs/cib7-fork-engine-plan.md` §10 risk 8 (disposition-allowlist bypass).
+ *
+ * <p>Also enforces the equivalent invariant for {@link CaseAutomationDispatcher}: it is the one
+ * choke point that associates an automation-started process instance with its case, so nothing
+ * else may call {@link CaseProcessInstanceStore#associate}.
  */
 @AnalyzeClasses(
     packages = "org.cibseven.bpm.flow.casework",
@@ -49,5 +53,13 @@ public class CaseworkAtomicityArchTest {
       .should().callMethod(TaskExtensionStore.class, "getOrCreate", String.class)
       .because("getOrCreate is the read-or-seed half of the same write path as save(...) and must "
           + "stay behind the same choke point.");
+
+  @ArchTest
+  static final ArchRule onlyCaseAutomationDispatcherMayAssociateProcessInstances = noClasses()
+      .that(not(assignableTo(CaseAutomationDispatcher.class)))
+      .should().callMethod(CaseProcessInstanceStore.class, "associate", String.class, String.class)
+      .because("CaseAutomationDispatcher is the one choke point that associates an "
+          + "automation-started process instance with its case; associating one anywhere else "
+          + "could produce an association with no matching dispatch/CASE_EVENT.");
 
 }
