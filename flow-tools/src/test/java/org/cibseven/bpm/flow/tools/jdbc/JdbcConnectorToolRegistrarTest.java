@@ -140,6 +140,68 @@ class JdbcConnectorToolRegistrarTest {
   }
 
   @Test
+  void namedParameterRegexDoesNotMisparseAPostgresTypeCastAsAParameter() {
+    Map<String, Object> resourceConfig = Map.of(
+        "jdbcUrl", postgres.getJdbcUrl(),
+        "username", postgres.getUsername(),
+        "password", postgres.getPassword(),
+        "operations", Map.of(
+            // "id::text" is a real Postgres cast. A regex that doesn't special-case "::" would
+            // misread the second colon as introducing a parameter named "text" and mangle the
+            // SQL — this proves the cast is left alone and only ":idText" is a real parameter.
+            "findUserByIdAsText", Map.of(
+                "action", "query",
+                "sql", "SELECT id, name, status FROM users WHERE id::text = :idText ORDER BY id")));
+
+    JdbcConnectorToolRegistrar.registerAll(ToolRegistry.getDefault(), "crm-postgres", resourceConfig);
+    Tool tool = ToolRegistry.getDefault().resolve("resources/crm-postgres/operations/findUserByIdAsText").orElseThrow();
+
+    // Only "idText" is a real bound parameter; "text" (from the cast) must not have leaked in.
+    assertThat(tool.getDescription().inputSchema()).contains("\"idText\"");
+    assertThat(tool.getDescription().inputSchema()).doesNotContain("\"text\"");
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> result = (Map<String, Object>) tool.invoke(Map.of("idText", "1"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("rows");
+
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).get("name")).isEqualTo("Alice");
+  }
+
+  @Test
+  void aBenignValueContainingALiteralApostropheRoundTripsCorrectly() throws SQLException {
+    // A dedicated, test-local table, separate from the shared "users" table used elsewhere in
+    // this class, so adding a row here can't change any other test's expected row counts.
+    try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE IF NOT EXISTS apostrophe_test_contacts (id INTEGER PRIMARY KEY, name VARCHAR(100))");
+      statement.execute("INSERT INTO apostrophe_test_contacts (id, name) VALUES (1, 'O''Brien')");
+    }
+
+    Map<String, Object> resourceConfig = Map.of(
+        "jdbcUrl", postgres.getJdbcUrl(),
+        "username", postgres.getUsername(),
+        "password", postgres.getPassword(),
+        "operations", Map.of(
+            "findContactByName", Map.of(
+                "action", "query",
+                "sql", "SELECT id, name FROM apostrophe_test_contacts WHERE name = :name")));
+    JdbcConnectorToolRegistrar.registerAll(ToolRegistry.getDefault(), "crm-postgres", resourceConfig);
+    Tool tool = ToolRegistry.getDefault().resolve("resources/crm-postgres/operations/findContactByName").orElseThrow();
+
+    // Distinct from the injection-attempt test: this is an ordinary value that happens to
+    // contain a quote character, not an attack — it must bind and match correctly, not error
+    // out and not be mistaken for breaking out of the literal.
+    @SuppressWarnings("unchecked")
+    Map<String, Object> result = (Map<String, Object>) tool.invoke(Map.of("name", "O'Brien"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("rows");
+
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).get("name")).isEqualTo("O'Brien");
+  }
+
+  @Test
   void unknownActionIsRejectedAtRegistrationTimeNotSilentlyIgnored() {
     Map<String, Object> resourceConfig = Map.of(
         "jdbcUrl", postgres.getJdbcUrl(),

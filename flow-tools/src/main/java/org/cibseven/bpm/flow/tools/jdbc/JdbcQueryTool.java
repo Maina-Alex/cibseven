@@ -43,7 +43,10 @@ import org.cibseven.bpm.flow.tools.ToolDescription;
  */
 public final class JdbcQueryTool implements Tool {
 
-  private static final Pattern NAMED_PARAMETER = Pattern.compile(":([a-zA-Z_][a-zA-Z0-9_]*)");
+  // (?<!:) / (?!:) keep a Postgres cast ("value::integer") from being misread as a named
+  // parameter: neither colon of "::" has a non-colon neighbor on the relevant side, so neither
+  // matches, while an ordinary ":name" (ok, next char is a letter/underscore) still does.
+  private static final Pattern NAMED_PARAMETER = Pattern.compile("(?<!:):(?!:)([a-zA-Z_][a-zA-Z0-9_]*)");
 
   private final ToolDescription description;
   private final String jdbcUrl;
