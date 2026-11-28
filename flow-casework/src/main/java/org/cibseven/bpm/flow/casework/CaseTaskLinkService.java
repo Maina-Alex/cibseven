@@ -55,15 +55,17 @@ public class CaseTaskLinkService {
   public TaskExtension completeWithDisposition(String taskId, String disposition) {
     Task task = requireTask(taskId);
 
+    TaskExtension existing = taskExtensionStore.findByTaskId(taskId)
+        .filter(extension -> extension.caseId() != null)
+        .orElseThrow(() -> new UnlinkedTaskException(taskId));
+
     taskService.complete(taskId, Map.of("finalDisposition", disposition));
 
-    TaskExtension updated = taskExtensionStore.getOrCreate(taskId).withFinalDisposition(disposition);
+    TaskExtension updated = existing.withFinalDisposition(disposition);
     taskExtensionStore.save(updated);
 
-    if (updated.caseId() != null) {
-      caseEventStore.record(updated.caseId(), currentActorId(),
-          "Task '" + task.getName() + "' (" + taskId + ") completed with disposition '" + disposition + "'");
-    }
+    caseEventStore.record(updated.caseId(), currentActorId(),
+        "Task '" + task.getName() + "' (" + taskId + ") completed with disposition '" + disposition + "'");
     return updated;
   }
 

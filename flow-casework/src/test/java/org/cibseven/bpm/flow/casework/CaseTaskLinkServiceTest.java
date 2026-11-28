@@ -14,6 +14,7 @@
 package org.cibseven.bpm.flow.casework;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Comparator;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.cibseven.bpm.engine.test.util.PluggableProcessEngineTest;
 import org.cibseven.bpm.flow.audit.AuditTimelineEntry;
 import org.cibseven.bpm.flow.audit.AuditTimelineQueryService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class CaseTaskLinkServiceTest extends PluggableProcessEngineTest {
@@ -46,9 +48,17 @@ class CaseTaskLinkServiceTest extends PluggableProcessEngineTest {
 
   private final CaseEventStore caseEventStore = new CaseEventStore();
   private final TaskExtensionStore taskExtensionStore = new InMemoryTaskExtensionStore();
-  private final CaseService caseService = new CaseService(new InMemoryCaseStore(), caseEventStore);
+
+  // Shadows the parent's native CMMN caseService field; built here (not at field-init time)
+  // because it needs identityService, which the parent's own @BeforeEach wires first.
+  private CaseService caseService;
 
   private Deployment deployment;
+
+  @BeforeEach
+  void wireCaseService() {
+    caseService = new CaseService(new InMemoryCaseStore(), caseEventStore, identityService);
+  }
 
   @AfterEach
   void cleanUp() {
@@ -124,6 +134,26 @@ class CaseTaskLinkServiceTest extends PluggableProcessEngineTest {
     assertThat(investigation.status()).isEqualTo(Case.Status.REOPENED);
     assertThat(timelineService.getTimeline(investigation.id()))
         .anySatisfy(e -> assertThat(e.description()).contains("Case reopened"));
+  }
+
+  @Test
+  void completingATaskThatWasNeverLinkedToACaseThrowsInsteadOfSilentlySucceeding() {
+    CaseTaskLinkService linkService = new CaseTaskLinkService(taskService, identityService, taskExtensionStore, caseEventStore);
+
+    deployment = repositoryService.createDeployment().addString("caseworkProcess.bpmn", PROCESS_XML).deploy();
+
+    ProcessInstance instance = runtimeService.startProcessInstanceByKey("caseworkProcess");
+    Task task = taskService.createTaskQuery().processInstanceId(instance.getId()).singleResult();
+
+    assertThat(taskExtensionStore.findByTaskId(task.getId())).isEmpty();
+
+    assertThatThrownBy(() -> linkService.completeWithDisposition(task.getId(), "approved"))
+        .isInstanceOf(UnlinkedTaskException.class)
+        .hasMessageContaining(task.getId());
+
+    // Refused before completing the task or writing any extension/timeline state.
+    assertThat(taskService.createTaskQuery().taskId(task.getId()).count()).isEqualTo(1);
+    assertThat(taskExtensionStore.findByTaskId(task.getId())).isEmpty();
   }
 
 }

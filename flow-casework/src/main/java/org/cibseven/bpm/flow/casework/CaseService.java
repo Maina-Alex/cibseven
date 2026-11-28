@@ -13,33 +13,43 @@
  */
 package org.cibseven.bpm.flow.casework;
 
+import org.cibseven.bpm.engine.IdentityService;
+
 /** Thin lifecycle wrapper over {@link CaseStore} that records every transition on the timeline. */
 public class CaseService {
 
   private final CaseStore caseStore;
   private final CaseEventStore caseEventStore;
+  private final IdentityService identityService;
 
-  public CaseService(CaseStore caseStore, CaseEventStore caseEventStore) {
+  public CaseService(CaseStore caseStore, CaseEventStore caseEventStore, IdentityService identityService) {
     this.caseStore = caseStore;
     this.caseEventStore = caseEventStore;
+    this.identityService = identityService;
   }
 
   public Case create(String title) {
     Case created = caseStore.create(title);
-    caseEventStore.record(created.id(), null, "Case '" + title + "' created");
+    caseEventStore.record(created.id(), currentActorId(), "Case '" + title + "' created");
     return created;
   }
 
   public Case close(String caseId) {
     Case closed = caseStore.close(caseId);
-    caseEventStore.record(caseId, null, "Case closed");
+    caseEventStore.record(caseId, currentActorId(), "Case closed");
     return closed;
   }
 
   public Case reopen(String caseId) {
     Case reopened = caseStore.reopen(caseId);
-    caseEventStore.record(caseId, null, "Case reopened");
+    caseEventStore.record(caseId, currentActorId(), "Case reopened");
     return reopened;
+  }
+
+  private String currentActorId() {
+    return identityService.getCurrentAuthentication() != null
+        ? identityService.getCurrentAuthentication().getUserId()
+        : null;
   }
 
 }
