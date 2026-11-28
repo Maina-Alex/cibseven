@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Schema is created by a real, versioned Liquibase changelog (WorkflowRepositorySchemaMigrator,
+  applying org/cibseven/bpm/flow/repository/db/changelog/flow-repository-changelog.xml) that any
+  caller must run against its Connection/DataSource before building an EntityManagerFactory for
+  this persistence unit - not CIB7's own per-vendor Liquibase baseline apparatus under
+  engine/src/main/resources/.../db/liquibase/, which exists to keep the core engine schema
+  identical across Oracle/DB2/MSSQL/MySQL/MariaDB/Postgres/H2 for a mature, widely-deployed
+  product; flow-repository only targets H2 (tests) and Postgres, so one generic changelog is enough.
+  hibernate.hbm2ddl.auto=validate below (deliberately not "update" or "none") makes Hibernate
+  itself check this changelog's result matches what the entities expect, catching drift between
+  the two - it never creates or alters schema on its own.
+-->
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence https://jakarta.ee/xml/ns/persistence/persistence_3_2.xsd"
+             version="3.2">
+
+  <persistence-unit name="flow-repository" transaction-type="RESOURCE_LOCAL">
+    <provider>org.hibernate.jpa.HibernatePersistenceProvider</provider>
+
+    <class>org.cibseven.bpm.flow.repository.WorkflowVersionEntity</class>
+    <exclude-unlisted-classes>true</exclude-unlisted-classes>
+
+    <properties>
+      <!-- A real deployment overrides jakarta.persistence.jdbc.* (or supplies its own
+           pre-configured EntityManagerFactory/DataSource entirely, e.g. from a future Spring
+           Boot starter) via createEntityManagerFactory's properties map; nothing here binds
+           this module to any one database. -->
+      <property name="hibernate.hbm2ddl.auto" value="validate" />
+    </properties>
+  </persistence-unit>
+
+</persistence>

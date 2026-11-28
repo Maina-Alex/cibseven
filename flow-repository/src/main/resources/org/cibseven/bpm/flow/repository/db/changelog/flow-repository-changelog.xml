@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Creates flow-repository's own schema once, as a real reviewable/versioned migration, instead of
+  letting Hibernate's hbm2ddl.auto generate it (see persistence.xml, which uses
+  hibernate.hbm2ddl.auto=validate against the table this changelog creates). Column
+  types/lengths/nullability below are kept in lockstep with the @Column annotations on
+  WorkflowVersionEntity by hand, since this module is small and new; a future schema change adds
+  a new changeSet here rather than editing an existing one.
+
+  Deliberately a single, generic, cross-vendor changelog rather than the full
+  Oracle/DB2/MSSQL/MySQL/MariaDB/Postgres/H2-specific apparatus under
+  engine/src/main/resources/.../db/liquibase/ - that complexity exists for a mature,
+  widely-deployed core engine schema; flow-repository only needs to run against H2 (tests) and
+  Postgres (the database used elsewhere in this plan's integration tests), and Liquibase's
+  generic column types (VARCHAR/INT/BOOLEAN/CLOB/BIGINT) map cleanly to both without per-vendor
+  files - the same approach flow-casework's own changelog already established.
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+  <changeSet id="flow-repository-1" author="flow-repository">
+    <createTable tableName="FLOW_WORKFLOW_VERSION">
+      <column name="ID" type="BIGINT" autoIncrement="true">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="WORKFLOW_KEY" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="VERSION_NUMBER" type="INT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="RESOURCE_NAME" type="VARCHAR(255)">
+        <constraints nullable="false"/>
+      </column>
+      <!-- VARCHAR(1000000), not CLOB: Hibernate's @Lob maps a String to Postgres's OID
+           large-object type rather than a plain text column, so WorkflowVersionEntity.xml uses
+           @JdbcTypeCode(SqlTypes.LONGVARCHAR) with an explicit matching length instead - this
+           column's declared length must stay in lockstep with that entity's XML_LENGTH
+           constant, since each dialect's own *default* LONGVARCHAR length disagrees (H2 defaults
+           to varchar(32600); Postgres's is unbounded text) and only an explicit, equal length on
+           both sides keeps hibernate.hbm2ddl.auto=validate agreeing across vendors. -->
+      <column name="XML" type="VARCHAR(1000000)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="PUBLISHED" type="BOOLEAN">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+  </changeSet>
+
+  <changeSet id="flow-repository-2" author="flow-repository">
+    <addUniqueConstraint tableName="FLOW_WORKFLOW_VERSION"
+                          columnNames="WORKFLOW_KEY, VERSION_NUMBER"
+                          constraintName="UX_FLOW_WORKFLOW_VERSION_KEY_VERSION"/>
+  </changeSet>
+
+</databaseChangeLog>
