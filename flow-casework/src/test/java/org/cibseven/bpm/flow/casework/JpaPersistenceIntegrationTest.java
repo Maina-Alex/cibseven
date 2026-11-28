@@ -116,12 +116,31 @@ class JpaPersistenceIntegrationTest {
   }
 
   private EntityManagerFactory createEntityManagerFactory(String jdbcUrl) {
+    requireGenuinelyFileBackedUrl(jdbcUrl);
     return Persistence.createEntityManagerFactory("flow-casework", Map.of(
         "jakarta.persistence.jdbc.url", jdbcUrl,
         "jakarta.persistence.jdbc.driver", "org.h2.Driver",
         "jakarta.persistence.jdbc.user", "sa",
         "jakarta.persistence.jdbc.password", "",
         "hibernate.hbm2ddl.auto", "update"));
+  }
+
+  /**
+   * This whole test's premise is that closing an {@link EntityManagerFactory} and opening an
+   * independent one against the same URL simulates a real restart. An in-memory H2 URL such as
+   * {@code jdbc:h2:mem:...;DB_CLOSE_DELAY=-1} would keep the database alive in this JVM across
+   * {@code close()}, so every assertion below would still pass — for a trivial reason that proves
+   * nothing about durability. Guarding the one shared factory-construction helper, rather than
+   * just commenting it, means a future edit can't silently swap the URL without this failing
+   * loudly first.
+   */
+  private static void requireGenuinelyFileBackedUrl(String jdbcUrl) {
+    if (!jdbcUrl.startsWith("jdbc:h2:file:") || jdbcUrl.contains(":mem:")) {
+      throw new AssertionError(
+          "This test only proves anything if every EntityManagerFactory in it is backed by a "
+              + "genuine on-disk H2 file, not an in-memory database that would survive close() "
+              + "and defeat the restart simulation. Got jdbcUrl='" + jdbcUrl + "'.");
+    }
   }
 
 }
