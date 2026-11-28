@@ -67,7 +67,7 @@ class CaseAutomationDispatcherTest extends PluggableProcessEngineTest {
       </definitions>
       """;
 
-  private final CaseEventStore caseEventStore = new CaseEventStore();
+  private final CaseEventStore caseEventStore = new InMemoryCaseEventStore();
   private final TaskExtensionStore taskExtensionStore = new InMemoryTaskExtensionStore();
   private final CaseAutomationRuleStore ruleStore = new InMemoryCaseAutomationRuleStore();
   private final CaseProcessInstanceStore processInstanceStore = new InMemoryCaseProcessInstanceStore();

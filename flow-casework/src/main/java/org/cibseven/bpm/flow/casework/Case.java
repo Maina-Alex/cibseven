@@ -40,6 +40,15 @@ public class Case {
     this.status = Status.OPEN;
   }
 
+  /** Reconstructs a case in an arbitrary already-persisted state; used by {@link JpaCaseStore}. */
+  Case(String id, String title, Date openedAt, Status status, Date closedAt) {
+    this.id = id;
+    this.title = title;
+    this.openedAt = openedAt;
+    this.status = status;
+    this.closedAt = closedAt;
+  }
+
   public String id() {
     return id;
   }

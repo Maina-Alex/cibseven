@@ -46,7 +46,7 @@ class CaseTaskLinkServiceTest extends PluggableProcessEngineTest {
       </definitions>
       """;
 
-  private final CaseEventStore caseEventStore = new CaseEventStore();
+  private final CaseEventStore caseEventStore = new InMemoryCaseEventStore();
   private final TaskExtensionStore taskExtensionStore = new InMemoryTaskExtensionStore();
 
   // Shadows the parent's native CMMN caseService field; built here (not at field-init time)
