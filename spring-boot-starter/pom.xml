@@ -147,6 +147,7 @@
         <module>starter-test</module>
         <module>starter-flow-job-executor</module>
         <module>starter-flow-casework</module>
+        <module>starter-flow-repository</module>
         <module>starter-client/spring</module>
         <module>starter-client/spring-boot</module>
         <module>starter-webapp-core</module>
@@ -168,6 +169,7 @@
         <module>starter-security</module>
         <module>starter-flow-job-executor</module>
         <module>starter-flow-casework</module>
+        <module>starter-flow-repository</module>
         <module>starter-client/spring-boot</module>
         <module>starter-webapp-core</module>
         <module>starter-webapp-legacy</module>
