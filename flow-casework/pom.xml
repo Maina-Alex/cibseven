@@ -36,6 +36,15 @@
       <artifactId>jakarta.persistence-api</artifactId>
       <version>3.2.0</version>
     </dependency>
+
+    <dependency>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-core</artifactId>
+      <!-- Matches database/pom.xml's version.liquibase (4.8.0); not inherited as a property
+           here for the same reason the hibernate-core version below isn't: flow-* modules
+           parent off cibseven-root directly, not cibseven-parent/database. -->
+      <version>4.8.0</version>
+    </dependency>
     <dependency>
       <groupId>org.hibernate.orm</groupId>
       <artifactId>hibernate-core</artifactId>

@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Schema management deliberately uses Hibernate's own DDL generation
-  (hibernate.hbm2ddl.auto, overridable at createEntityManagerFactory time), not CIB7's own
-  per-vendor Liquibase baseline apparatus under engine/src/main/resources/.../db/liquibase/. That
-  apparatus exists to keep the core engine schema identical across Oracle/DB2/MSSQL/MySQL/MariaDB/
-  Postgres/H2 for a mature, widely-deployed product; flow-casework is a new, self-contained
-  schema with no such cross-vendor compatibility history yet, so a second migration tool would be
-  disproportionate for this slice. A future module can introduce a real migration tool once this
-  schema needs to evolve under a live deployment instead of being created once.
+  Schema is created by a real, versioned Liquibase changelog (CaseworkSchemaMigrator, applying
+  org/cibseven/bpm/flow/casework/db/changelog/flow-casework-changelog.xml) that any caller must
+  run against its Connection/DataSource before building an EntityManagerFactory for this
+  persistence unit - not CIB7's own per-vendor Liquibase baseline apparatus under
+  engine/src/main/resources/.../db/liquibase/, which exists to keep the core engine schema
+  identical across Oracle/DB2/MSSQL/MySQL/MariaDB/Postgres/H2 for a mature, widely-deployed
+  product; flow-casework only targets H2 (tests) and Postgres, so one generic changelog is enough.
+  hibernate.hbm2ddl.auto=validate below (deliberately not "update" or "none") makes Hibernate
+  itself check this changelog's result matches what the entities expect, catching drift between
+  the two - it never creates or alters schema on its own.
 -->
 <persistence xmlns="https://jakarta.ee/xml/ns/persistence"
              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -29,7 +31,7 @@
            pre-configured EntityManagerFactory/DataSource entirely, e.g. from a Spring Boot
            starter) via createEntityManagerFactory's properties map; nothing here binds this
            module to any one database. -->
-      <property name="hibernate.hbm2ddl.auto" value="update" />
+      <property name="hibernate.hbm2ddl.auto" value="validate" />
     </properties>
   </persistence-unit>
 

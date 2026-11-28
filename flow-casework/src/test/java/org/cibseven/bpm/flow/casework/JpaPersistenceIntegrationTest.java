@@ -16,6 +16,9 @@ package org.cibseven.bpm.flow.casework;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.Optional;
 
@@ -27,10 +30,12 @@ import jakarta.persistence.Persistence;
 
 /**
  * Proves the JPA-backed stores are durable across an actual process restart, not just an
- * in-process cache: everything is written through one {@link EntityManagerFactory}, that factory
- * is closed completely (tearing down Hibernate's session factory and connection pool), and a
- * second, independently-constructed factory is pointed at the same on-disk H2 file to read it
- * back — the only thing carried between the two halves of this test is the file on disk.
+ * in-process cache: the schema is created via the real {@link CaseworkSchemaMigrator} Liquibase
+ * changelog (not Hibernate's {@code hbm2ddl.auto}, which is set to {@code validate} only), then
+ * everything is written through one {@link EntityManagerFactory}, that factory is closed
+ * completely (tearing down Hibernate's session factory and connection pool), and a second,
+ * independently-constructed factory is pointed at the same on-disk H2 file to read it back — the
+ * only thing carried between the two halves of this test is the file on disk.
  */
 class JpaPersistenceIntegrationTest {
 
@@ -117,12 +122,28 @@ class JpaPersistenceIntegrationTest {
 
   private EntityManagerFactory createEntityManagerFactory(String jdbcUrl) {
     requireGenuinelyFileBackedUrl(jdbcUrl);
+    applyChangelog(jdbcUrl);
     return Persistence.createEntityManagerFactory("flow-casework", Map.of(
         "jakarta.persistence.jdbc.url", jdbcUrl,
         "jakarta.persistence.jdbc.driver", "org.h2.Driver",
         "jakarta.persistence.jdbc.user", "sa",
         "jakarta.persistence.jdbc.password", "",
-        "hibernate.hbm2ddl.auto", "update"));
+        "hibernate.hbm2ddl.auto", "validate"));
+  }
+
+  /**
+   * Mirrors what a real deployment must do before ever building an {@code EntityManagerFactory}
+   * for this persistence unit: run {@link CaseworkSchemaMigrator} against the same database.
+   * With {@code hibernate.hbm2ddl.auto=validate} (see {@code createEntityManagerFactory} above
+   * and {@code persistence.xml}), skipping this would make {@code Persistence
+   * .createEntityManagerFactory} fail loudly instead of Hibernate quietly creating the schema.
+   */
+  private static void applyChangelog(String jdbcUrl) {
+    try (Connection connection = DriverManager.getConnection(jdbcUrl, "sa", "")) {
+      CaseworkSchemaMigrator.migrate(connection);
+    } catch (SQLException e) {
+      throw new IllegalStateException("Failed to connect for flow-casework schema migration", e);
+    }
   }
 
   /**
