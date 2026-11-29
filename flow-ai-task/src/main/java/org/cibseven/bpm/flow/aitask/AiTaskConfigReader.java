@@ -26,10 +26,15 @@ import org.cibseven.bpm.model.bpmn.instance.cibseven.CamundaProperty;
 import org.cibseven.bpm.model.bpmn.BpmnModelInstance;
 
 /**
- * Reads an {@link AiTaskConfig} off the current activity's {@code camunda:properties}
- * extension element, the same BPMN extension-element mechanism the disposition allowlist
- * spike verified: one {@code camunda:properties} block per element, read back through
+ * Reads an {@link AiTaskConfig} off an activity's {@code camunda:properties} extension
+ * element, the same BPMN extension-element mechanism the disposition allowlist spike
+ * verified: one {@code camunda:properties} block per element, read back through
  * {@code ExtensionElements -> CamundaProperties -> CamundaProperty}.
+ *
+ * <p>{@link #readFrom(BaseElement)} is split out from {@link #readFrom(DelegateExecution)}
+ * so a config can also be read from a specific deployed version's static BPMN model (e.g.
+ * {@code repositoryService.getBpmnModelInstance(processDefinitionId)}), not only from a live
+ * execution — {@link TaskPairFingerprintReader} is the other caller of that overload.
  */
 public final class AiTaskConfigReader {
 
@@ -39,7 +44,10 @@ public final class AiTaskConfigReader {
   public static AiTaskConfig readFrom(DelegateExecution execution) {
     BpmnModelInstance modelInstance = execution.getBpmnModelInstance();
     BaseElement element = modelInstance.getModelElementById(execution.getCurrentActivityId());
+    return readFrom(element);
+  }
 
+  public static AiTaskConfig readFrom(BaseElement element) {
     Map<String, String> properties = new HashMap<>();
     ExtensionElements extensionElements = element.getExtensionElements();
     if (extensionElements != null) {
