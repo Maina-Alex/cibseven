@@ -37,6 +37,17 @@ public class FlowJobExecutorProperties {
 
   private long sweepIntervalMillis = 2000L;
 
+  /**
+   * Bounded retry/backoff for the startup-time Temporal-reachability check (see docs/cib7-fork-
+   * engine-plan.md §6/§10 risk 16) - distinguishes a transient connectivity blip (rolling deploy,
+   * pod eviction, autoscale-out) from a permanent misconfiguration without giving either one
+   * unbounded, silent retries. Does not apply to the separate, always-instant-fail-fast
+   * cluster-mode ID-generator safety check.
+   */
+  private int temporalReachabilityMaxAttempts = 5;
+  private long temporalReachabilityInitialBackoffMillis = 2000L;
+  private long temporalReachabilityMaxBackoffMillis = 8000L;
+
   public boolean isEnabled() {
     return enabled;
   }
@@ -75,6 +86,30 @@ public class FlowJobExecutorProperties {
 
   public void setSweepIntervalMillis(long sweepIntervalMillis) {
     this.sweepIntervalMillis = sweepIntervalMillis;
+  }
+
+  public int getTemporalReachabilityMaxAttempts() {
+    return temporalReachabilityMaxAttempts;
+  }
+
+  public void setTemporalReachabilityMaxAttempts(int temporalReachabilityMaxAttempts) {
+    this.temporalReachabilityMaxAttempts = temporalReachabilityMaxAttempts;
+  }
+
+  public long getTemporalReachabilityInitialBackoffMillis() {
+    return temporalReachabilityInitialBackoffMillis;
+  }
+
+  public void setTemporalReachabilityInitialBackoffMillis(long temporalReachabilityInitialBackoffMillis) {
+    this.temporalReachabilityInitialBackoffMillis = temporalReachabilityInitialBackoffMillis;
+  }
+
+  public long getTemporalReachabilityMaxBackoffMillis() {
+    return temporalReachabilityMaxBackoffMillis;
+  }
+
+  public void setTemporalReachabilityMaxBackoffMillis(long temporalReachabilityMaxBackoffMillis) {
+    this.temporalReachabilityMaxBackoffMillis = temporalReachabilityMaxBackoffMillis;
   }
 
 }

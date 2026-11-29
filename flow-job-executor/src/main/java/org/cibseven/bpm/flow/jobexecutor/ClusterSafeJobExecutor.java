@@ -76,9 +76,19 @@ public class ClusterSafeJobExecutor extends JobExecutor {
    * {@link #startExecutingJobs()} refuses to start a node whose value disagrees with what this
    * cluster's shared engine database already recorded (see {@link RegisterOrVerifySharedTaskQueueCmd}).
    */
+  /** Default bounded retry/backoff for the Temporal-reachability check in
+   * {@link #startExecutingJobs()} - see docs/cib7-fork-engine-plan.md §6/§10 risk 16. Distinct,
+   * on purpose, from the cluster-mode ID-generator safety check, which stays instant fail-fast. */
+  private static final int DEFAULT_TEMPORAL_REACHABILITY_MAX_ATTEMPTS = 5;
+  private static final long DEFAULT_TEMPORAL_REACHABILITY_INITIAL_BACKOFF_MILLIS = 2000L;
+  private static final long DEFAULT_TEMPORAL_REACHABILITY_MAX_BACKOFF_MILLIS = 8000L;
+
   private final String sharedTaskQueueName;
   private final WorkflowClient workflowClient;
   private final long sweepIntervalMillis;
+  private final int temporalReachabilityMaxAttempts;
+  private final long temporalReachabilityInitialBackoffMillis;
+  private final long temporalReachabilityMaxBackoffMillis;
 
   private WorkerFactory workerFactory;
   private ScheduledExecutorService sweepExecutor;
@@ -89,9 +99,32 @@ public class ClusterSafeJobExecutor extends JobExecutor {
   }
 
   public ClusterSafeJobExecutor(WorkflowClient workflowClient, String sharedTaskQueueName, long sweepIntervalMillis) {
+    this(workflowClient, sharedTaskQueueName, sweepIntervalMillis,
+        DEFAULT_TEMPORAL_REACHABILITY_MAX_ATTEMPTS, DEFAULT_TEMPORAL_REACHABILITY_INITIAL_BACKOFF_MILLIS,
+        DEFAULT_TEMPORAL_REACHABILITY_MAX_BACKOFF_MILLIS);
+  }
+
+  /**
+   * @param temporalReachabilityMaxAttempts total attempts (including the first) {@link
+   *        #startExecutingJobs()} makes to reach Temporal via {@code WorkerFactory.start()}
+   *        before giving up and throwing {@link TemporalUnreachableAfterRetriesException}. Must
+   *        be at least 1 (1 means no retry - fail on the first failure, the original behavior).
+   * @param temporalReachabilityInitialBackoffMillis delay before the second attempt; doubles on
+   *        each subsequent failure, capped at {@code temporalReachabilityMaxBackoffMillis}.
+   */
+  public ClusterSafeJobExecutor(WorkflowClient workflowClient, String sharedTaskQueueName, long sweepIntervalMillis,
+      int temporalReachabilityMaxAttempts, long temporalReachabilityInitialBackoffMillis,
+      long temporalReachabilityMaxBackoffMillis) {
+    if (temporalReachabilityMaxAttempts < 1) {
+      throw new IllegalArgumentException("temporalReachabilityMaxAttempts must be >= 1, was "
+          + temporalReachabilityMaxAttempts);
+    }
     this.workflowClient = workflowClient;
     this.sharedTaskQueueName = sharedTaskQueueName;
     this.sweepIntervalMillis = sweepIntervalMillis;
+    this.temporalReachabilityMaxAttempts = temporalReachabilityMaxAttempts;
+    this.temporalReachabilityInitialBackoffMillis = temporalReachabilityInitialBackoffMillis;
+    this.temporalReachabilityMaxBackoffMillis = temporalReachabilityMaxBackoffMillis;
   }
 
   @Override
@@ -110,9 +143,51 @@ public class ClusterSafeJobExecutor extends JobExecutor {
     worker.registerWorkflowImplementationTypes(JobDispatchWorkflowImpl.class);
     worker.registerActivitiesImplementations(
         new JobExecutionActivitiesImpl(commandExecutor, engine.getManagementService()));
-    workerFactory.start();
+    startWorkerFactoryWithBoundedRetry();
 
     startSweep();
+  }
+
+  /**
+   * {@code WorkerFactory.start()} synchronously calls {@code describeNamespace} against the
+   * configured Temporal target - if Temporal isn't reachable at that exact instant (a transient
+   * blip: rolling deploy, pod eviction, autoscale-out) this historically crashed application
+   * startup immediately, indistinguishable from a permanent misconfiguration, and during a real
+   * Temporal outage every node's restart would fail the same way, fleet-wide (docs/cib7-fork-
+   * engine-plan.md §6/§10 risk 16). Retries up to {@link #temporalReachabilityMaxAttempts} times
+   * with doubling backoff before giving up and throwing {@link
+   * TemporalUnreachableAfterRetriesException} - still fails loudly, just not on the very first
+   * hiccup. Deliberately separate from, and never applied to, the cluster-mode ID-generator
+   * safety check, which must stay instant fail-fast since it guards a permanent misconfiguration.
+   */
+  private void startWorkerFactoryWithBoundedRetry() {
+    long backoffMillis = temporalReachabilityInitialBackoffMillis;
+    long startNanos = System.nanoTime();
+    for (int attempt = 1; attempt <= temporalReachabilityMaxAttempts; attempt++) {
+      try {
+        workerFactory.start();
+        return;
+      } catch (RuntimeException e) {
+        boolean lastAttempt = attempt == temporalReachabilityMaxAttempts;
+        long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
+        if (lastAttempt) {
+          throw new TemporalUnreachableAfterRetriesException(attempt, elapsedMillis, e);
+        }
+        LOG.warn("Temporal unreachable on attempt {}/{} ({}ms elapsed so far); retrying in {}ms",
+            attempt, temporalReachabilityMaxAttempts, elapsedMillis, backoffMillis, e);
+        sleepUninterruptibly(backoffMillis);
+        backoffMillis = Math.min(backoffMillis * 2, temporalReachabilityMaxBackoffMillis);
+      }
+    }
+  }
+
+  private static void sleepUninterruptibly(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while backing off before retrying Temporal reachability", e);
+    }
   }
 
   @Override

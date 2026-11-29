@@ -60,7 +60,9 @@ public class FlowJobExecutorAutoConfiguration {
         WorkflowClientOptions.newBuilder()
             .setNamespace(properties.getTemporalNamespace())
             .build());
-    return new ClusterSafeJobExecutor(workflowClient, properties.getTaskQueue(), properties.getSweepIntervalMillis());
+    return new ClusterSafeJobExecutor(workflowClient, properties.getTaskQueue(), properties.getSweepIntervalMillis(),
+        properties.getTemporalReachabilityMaxAttempts(), properties.getTemporalReachabilityInitialBackoffMillis(),
+        properties.getTemporalReachabilityMaxBackoffMillis());
   }
 
   @Bean
