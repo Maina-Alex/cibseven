@@ -190,4 +190,34 @@ class CaseExternalSignalServiceTest extends PluggableProcessEngineTest {
         .processDefinitionKey("caseSignalWaitProcess").count()).isZero();
   }
 
+  @Test
+  void aSignalNeverStartsANewInstanceEvenWhenACaseHasARealWaitingInstanceAndTheMessageNameIsAStartEventElsewhere() {
+    // Regression test for a real bug an independent review caught live: this case's instance is
+    // genuinely running and waiting on "externalConfirmationReceived" — but the signal below uses
+    // "caseSignalWaitStart", which is NOT what this instance is waiting on; it is only a *start*
+    // message for (coincidentally) the very same process definition. A naive
+    // createMessageCorrelation(name).processInstanceId(id).correlate() silently started a second,
+    // unrelated "caseSignalWaitProcess" instance here (proven: instance count went 1 -> 2) because
+    // processInstanceId() does not disable the start-event fallback on this fork's RuntimeService.
+    // The fix must refuse instead, and must never touch process-definition/start-event resolution.
+    String caseId = startCaseWaitingOnSignal();
+
+    long instanceCountBefore = runtimeService.createProcessInstanceQuery()
+        .processDefinitionKey("caseSignalWaitProcess").count();
+    assertThat(instanceCountBefore).isEqualTo(1);
+
+    assertThatThrownBy(() -> externalSignalService.sendSignal(caseId, "caseSignalWaitStart", Map.of()))
+        .isInstanceOf(NoWaitingProcessInstanceException.class)
+        .hasMessageContaining(caseId)
+        .hasMessageContaining("caseSignalWaitStart");
+
+    // No spurious second instance was started, and the real one is still exactly where it was.
+    assertThat(runtimeService.createProcessInstanceQuery()
+        .processDefinitionKey("caseSignalWaitProcess").count()).isEqualTo(instanceCountBefore);
+    assertThat(runtimeService.createProcessInstanceQuery()
+        .processDefinitionKey("caseSignalWaitProcess")
+        .processInstanceBusinessKey(caseId)
+        .count()).isEqualTo(1);
+  }
+
 }

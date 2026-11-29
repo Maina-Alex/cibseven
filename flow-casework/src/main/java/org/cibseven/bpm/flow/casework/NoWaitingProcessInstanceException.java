@@ -23,14 +23,19 @@ package org.cibseven.bpm.flow.casework;
  */
 public class NoWaitingProcessInstanceException extends RuntimeException {
 
-  public NoWaitingProcessInstanceException(String caseId, String messageName) {
-    super("Case '" + caseId + "' has no process instance; cannot deliver external signal '"
-        + messageName + "'.");
+  private NoWaitingProcessInstanceException(String message) {
+    super(message);
   }
 
-  public NoWaitingProcessInstanceException(String caseId, String messageName, Throwable cause) {
-    super("None of case '" + caseId + "'s process instances are currently waiting on message '"
-        + messageName + "'; refusing to silently drop the signal.", cause);
+  public static NoWaitingProcessInstanceException noProcessInstanceAtAll(String caseId, String messageName) {
+    return new NoWaitingProcessInstanceException("Case '" + caseId
+        + "' has no process instance; cannot deliver external signal '" + messageName + "'.");
+  }
+
+  public static NoWaitingProcessInstanceException noInstanceWaitingOnMessage(String caseId, String messageName) {
+    return new NoWaitingProcessInstanceException("None of case '" + caseId
+        + "'s process instances are currently waiting on message '" + messageName
+        + "'; refusing to silently drop the signal.");
   }
 
 }

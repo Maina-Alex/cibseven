@@ -17,8 +17,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import org.cibseven.bpm.engine.MismatchingMessageCorrelationException;
 import org.cibseven.bpm.engine.RuntimeService;
+import org.cibseven.bpm.engine.runtime.Execution;
 
 /**
  * {@link CaseAutomationDispatcher}'s sibling: that class decides when a case event should start a
@@ -28,17 +28,27 @@ import org.cibseven.bpm.engine.RuntimeService;
  * execution instead of a start event.
  *
  * <p>Deliberately does <strong>not</strong> use {@code RuntimeService#correlateMessage(String,
- * String, Map)} with the case id as business key: that overload's contract (verified against this
- * fork's {@code RuntimeService}) correlates to a waiting execution with that business key
- * <em>or</em> a process definition that can be started by the same message — a signal meant only
- * for an existing instance could silently start an unrelated new one if some deployed process
- * happens to share the message name as a start event. Instead, this resolves the case's actual
- * process instance ids (the same union {@link CaseTimelineQueryService} already computes: via
- * {@link TaskExtensionStore#findByCaseId} and {@link CaseProcessInstanceStore#findProcessInstanceIdsByCaseId})
- * and correlates with {@code createMessageCorrelation(...).processInstanceId(id)}, which can only
- * ever match an execution already inside that specific, already-existing instance — never a start
- * event. One of those candidate instances is tried at a time; the first that is actually waiting
- * on the message wins.
+ * String, Map)} with the case id as business key, and — just as importantly — does
+ * <strong>not</strong> use {@code createMessageCorrelation(...).processInstanceId(id).correlate()}
+ * either, even though that looks instance-scoped. Both were checked against this fork's actual
+ * correlation mechanism ({@code DefaultCorrelationHandler#correlateMessage}): when zero matching
+ * <em>executions</em> are found for a correlation, it falls through to resolving a start-event
+ * process definition by message name, <strong>ignoring {@code processInstanceId} entirely</strong>
+ * — that fallback is only disabled by {@code executionsOnly()}, a method that exists on the impl
+ * class but is not reachable through the public {@code MessageCorrelationBuilder} interface this
+ * service has access to. Confirmed live: a signal whose message name happens to also be a
+ * deployed process's start-event message silently started an unrelated new instance even with
+ * {@code processInstanceId(id)} set.
+ *
+ * <p>Instead, this resolves the case's actual process instance ids (the same union
+ * {@link CaseTimelineQueryService} already computes: via {@link TaskExtensionStore#findByCaseId}
+ * and {@link CaseProcessInstanceStore#findProcessInstanceIdsByCaseId}), queries for the exact
+ * waiting {@link Execution} scoped to both that instance id and the message's event subscription
+ * ({@code ExecutionQuery#processInstanceId(String)} + {@code #messageEventSubscriptionName(String)}),
+ * and — only once a real subscribed execution id is in hand — delivers the message directly to
+ * that execution via {@code RuntimeService#messageEventReceived(String, String, Map)}. That method
+ * never resolves process definitions or start events at all; per its own contract it either
+ * notifies the named execution or throws, so this path structurally cannot start a new instance.
  */
 public class CaseExternalSignalService {
 
@@ -60,25 +70,23 @@ public class CaseExternalSignalService {
   public void sendSignal(String caseId, String messageName, Map<String, Object> variables) {
     Set<String> candidateInstanceIds = processInstanceIdsForCase(caseId);
     if (candidateInstanceIds.isEmpty()) {
-      throw new NoWaitingProcessInstanceException(caseId, messageName);
+      throw NoWaitingProcessInstanceException.noProcessInstanceAtAll(caseId, messageName);
     }
 
-    MismatchingMessageCorrelationException lastFailure = null;
     for (String processInstanceId : candidateInstanceIds) {
-      try {
-        runtimeService.createMessageCorrelation(messageName)
-            .processInstanceId(processInstanceId)
-            .setVariables(variables)
-            .correlate();
+      Execution waitingExecution = runtimeService.createExecutionQuery()
+          .processInstanceId(processInstanceId)
+          .messageEventSubscriptionName(messageName)
+          .singleResult();
+      if (waitingExecution != null) {
+        runtimeService.messageEventReceived(messageName, waitingExecution.getId(), variables);
         caseEventStore.record(caseId, SIGNAL_ACTOR_ID,
             "External signal '" + messageName + "' delivered to process instance " + processInstanceId);
         return;
-      } catch (MismatchingMessageCorrelationException e) {
-        lastFailure = e;
       }
     }
 
-    throw new NoWaitingProcessInstanceException(caseId, messageName, lastFailure);
+    throw NoWaitingProcessInstanceException.noInstanceWaitingOnMessage(caseId, messageName);
   }
 
   private Set<String> processInstanceIdsForCase(String caseId) {
