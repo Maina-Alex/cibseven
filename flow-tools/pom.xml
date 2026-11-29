@@ -93,6 +93,14 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+        <!-- Matches parent/pom.xml's version.surefire (3.5.2); not inherited as a property
+             here for the same reason hibernate-core/liquibase-core/testcontainers aren't:
+             flow-* modules parent off cibseven-root directly, not cibseven-parent. Without
+             this, some Maven/toolchain combinations (e.g. this repo's own mvnw, pinned to
+             Maven 3.8.8) silently fall back to the ancient maven-surefire-plugin:2.12.4
+             default binding, which cannot discover JUnit 5 tests and reports "Tests run: 0"
+             with BUILD SUCCESS instead of actually running anything. -->
+        <version>3.5.2</version>
       </plugin>
     </plugins>
   </build>
