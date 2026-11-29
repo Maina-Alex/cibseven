@@ -20,10 +20,10 @@ import java.util.List;
  * {@link AiTaskConfig} fields that actually change what the AI does: the SOP prompt, the
  * confidence threshold, which tools it may call, and which LLM provider/model answers it —
  * switching models changes calibration and capability just as much as changing the prompt
- * does. {@code handoverQueue}, {@code llmEndpoint}, and {@code llmCredentialEnvVar} are
- * deliberately excluded — they only change where a result is routed or how the executor
- * connects to the same model, not how the AI judges or what it's allowed to do, so changing
- * them alone should not invalidate graduation history.
+ * does. {@code handoverQueue}, {@code llmEndpoint}, {@code llmCredentialEnvVar}, and
+ * {@code llmRegion} are deliberately excluded — they only change where a result is routed, how
+ * the executor connects to the same model, or which AWS region serves it, not how the AI judges
+ * or what it's allowed to do, so changing them alone should not invalidate graduation history.
  *
  * <p>Two deployed versions of the same process-definition key whose AI Task carries an equal
  * fingerprint describe the same AI behavior, so graduation analytics may pool their history

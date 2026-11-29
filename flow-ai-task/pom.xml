@@ -56,6 +56,24 @@
       <version>2.21.8</version>
     </dependency>
 
+    <!-- BedrockLlmClient: the real AWS SDK v2, not hand-rolled SigV4 signing. No AWS SDK
+         dependency exists anywhere else in this reactor (confirmed by a repo-wide search before
+         adding this), so there's no existing version convention to match — 2.59.11 picked as a
+         specific, current, pinned release rather than a floating range. url-connection-client is
+         the lightweight synchronous HTTP implementation BedrockRuntimeClient (a sync client)
+         needs on the classpath; not reused from anywhere else in this reactor for the same
+         reason. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>bedrockruntime</artifactId>
+      <version>2.59.11</version>
+    </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>url-connection-client</artifactId>
+      <version>2.59.11</version>
+    </dependency>
+
     <dependency>
       <groupId>org.cibseven.bpm</groupId>
       <artifactId>cibseven-engine</artifactId>

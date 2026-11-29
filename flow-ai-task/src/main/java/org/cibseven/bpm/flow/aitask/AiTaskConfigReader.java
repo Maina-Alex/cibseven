@@ -72,9 +72,10 @@ public final class AiTaskConfigReader {
     String llmModel = properties.getOrDefault("llmModel", "");
     String llmEndpoint = properties.getOrDefault("llmEndpoint", "");
     String llmCredentialEnvVar = properties.getOrDefault("llmCredentialEnvVar", "");
+    String llmRegion = properties.getOrDefault("llmRegion", "");
 
     return new AiTaskConfig(sopPrompt, toolPaths, confidenceThreshold, handoverQueue,
-        llmProvider, llmModel, llmEndpoint, llmCredentialEnvVar);
+        llmProvider, llmModel, llmEndpoint, llmCredentialEnvVar, llmRegion);
   }
 
 }

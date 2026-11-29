@@ -47,6 +47,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * recover (different arguments, a different tool), and {@link #maxToolCallTurns} already bounds
  * how long a persistently-failing tool can keep the loop going, so there's no unbounded-retry
  * risk from choosing not to fail fast here.
+ *
+ * <p>{@link LlmClient#close()} is always called once this task's execution finishes (success,
+ * final-answer, or any thrown exception) — a no-op for the OpenAI-compatible/Anthropic clients,
+ * but releases a real {@code BedrockRuntimeClient}'s connection pool for Bedrock.
  */
 public class LlmBackedAiTaskExecutor implements AiTaskExecutor {
 
@@ -85,6 +89,14 @@ public class LlmBackedAiTaskExecutor implements AiTaskExecutor {
   @Override
   public AiTaskResult execute(AiTaskConfig config, Map<String, Object> processVariables) {
     LlmClient client = clientFactory.forTask(config);
+    try {
+      return executeWith(client, config, processVariables);
+    } finally {
+      client.close();
+    }
+  }
+
+  private AiTaskResult executeWith(LlmClient client, AiTaskConfig config, Map<String, Object> processVariables) {
     List<ToolDescription> availableTools = resolveTools(config.toolPaths());
 
     String systemPrompt = config.sopPrompt() + "\n\n" + FORMAT_INSTRUCTIONS;

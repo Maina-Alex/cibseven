@@ -32,7 +32,13 @@ import org.junit.jupiter.api.Test;
 class LlmClientFactoryTest {
 
   private static AiTaskConfig configFor(String provider, String model, String endpoint, String credentialEnvVar) {
-    return new AiTaskConfig("sop prompt", List.of(), 0.8, "handoverQueue", provider, model, endpoint, credentialEnvVar);
+    return configFor(provider, model, endpoint, credentialEnvVar, "");
+  }
+
+  private static AiTaskConfig configFor(
+      String provider, String model, String endpoint, String credentialEnvVar, String region) {
+    return new AiTaskConfig(
+        "sop prompt", List.of(), 0.8, "handoverQueue", provider, model, endpoint, credentialEnvVar, region);
   }
 
   @Test
@@ -78,9 +84,50 @@ class LlmClientFactoryTest {
   void anUnsupportedProviderNameFailsLoudly() {
     LlmClientFactory factory = new LlmClientFactory(Map.of("KEY", "value")::get, HttpClient.newHttpClient());
 
-    assertThatThrownBy(() -> factory.forTask(configFor("bedrock", "model", "", "KEY")))
+    assertThatThrownBy(() -> factory.forTask(configFor("azure-openai-but-not-really", "model", "", "KEY")))
         .isInstanceOf(UnsupportedLlmProviderException.class)
-        .hasMessageContaining("bedrock");
+        .hasMessageContaining("azure-openai-but-not-really");
+  }
+
+  @Test
+  void resolvesTheBedrockClientForThatProvider() {
+    LlmClientFactory factory = new LlmClientFactory(
+        Map.of("BEDROCK_KEY", "AKIAFAKEFAKEFAKEFAKE:fakeSecretAccessKeyFakeSecretAccessKey")::get, HttpClient.newHttpClient());
+
+    LlmClient client = factory.forTask(configFor("bedrock", "anthropic.claude-test-model", "", "BEDROCK_KEY", "us-east-1"));
+
+    assertThat(client).isInstanceOf(BedrockLlmClient.class);
+  }
+
+  @Test
+  void aBedrockTaskWithNoRegionConfiguredFailsLoudlyBeforeBuildingAnyClient() {
+    LlmClientFactory factory = new LlmClientFactory(
+        Map.of("BEDROCK_KEY", "AKIAFAKEFAKEFAKEFAKE:fakeSecretAccessKeyFakeSecretAccessKey")::get, HttpClient.newHttpClient());
+
+    assertThatThrownBy(() -> factory.forTask(configFor("bedrock", "anthropic.claude-test-model", "", "BEDROCK_KEY", "")))
+        .isInstanceOf(MissingLlmRegionException.class);
+  }
+
+  @Test
+  void aBedrockCredentialThatIsNotAnAccessKeySecretPairFailsLoudly() {
+    LlmClientFactory factory = new LlmClientFactory(Map.of("BEDROCK_KEY", "not-a-key-secret-pair")::get, HttpClient.newHttpClient());
+
+    assertThatThrownBy(() -> factory.forTask(configFor("bedrock", "anthropic.claude-test-model", "", "BEDROCK_KEY", "us-east-1")))
+        .isInstanceOf(MalformedBedrockCredentialException.class);
+  }
+
+  @Test
+  void twoBedrockTasksInTheSameFactoryResolveTwoIndependentRegionsAndCredentials() {
+    LlmClientFactory factory = new LlmClientFactory(Map.of(
+        "BEDROCK_KEY_ONE", "AKIAONE00000000000A:secretAccessKeyNumberOneSecretKey",
+        "BEDROCK_KEY_TWO", "AKIATWO00000000000B:secretAccessKeyNumberTwoSecretKey")::get, HttpClient.newHttpClient());
+
+    LlmClient first = factory.forTask(configFor("bedrock", "model-one", "", "BEDROCK_KEY_ONE", "us-east-1"));
+    LlmClient second = factory.forTask(configFor("bedrock", "model-two", "", "BEDROCK_KEY_TWO", "eu-west-1"));
+
+    assertThat(first).isInstanceOf(BedrockLlmClient.class);
+    assertThat(second).isInstanceOf(BedrockLlmClient.class);
+    assertThat(first).isNotSameAs(second);
   }
 
   @Test

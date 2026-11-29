@@ -21,9 +21,20 @@ package org.cibseven.bpm.flow.aitask.llm;
  * implementation owns nothing but one provider's request/response wire format for a single
  * turn. {@link LlmClientFactory} resolves which implementation to use per task, from that
  * task's own {@code AiTaskConfig}.
+ *
+ * <p>{@link #close()} defaults to a no-op: the OpenAI-compatible/Anthropic clients hold no
+ * resource of their own (they share one {@code java.net.http.HttpClient} across every task from
+ * the same {@link LlmClientFactory}), but {@link BedrockLlmClient} overrides it to release its
+ * own {@code BedrockRuntimeClient}'s connection pool, since that object — unlike a plain HTTP
+ * client — is bound to one task's credentials/region and genuinely built fresh per task.
+ * {@link LlmBackedAiTaskExecutor} always calls it once a task's execution is done, whether or
+ * not a given implementation actually needs it.
  */
 public interface LlmClient {
 
   LlmTurn complete(LlmRequest request);
+
+  default void close() {
+  }
 
 }

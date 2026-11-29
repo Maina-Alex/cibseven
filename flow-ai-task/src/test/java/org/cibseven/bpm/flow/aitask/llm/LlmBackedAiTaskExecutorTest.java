@@ -102,7 +102,7 @@ class LlmBackedAiTaskExecutorTest {
   void executesAnAiTaskEndToEndThroughTheRealProviderSelectionAndClientPath() throws Exception {
     AiTaskConfig config = new AiTaskConfig(
         "Decide whether to approve the request.", List.of(), 0.8, "reviewQueue",
-        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_OPENAI_KEY");
+        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_OPENAI_KEY", "");
 
     LlmClientFactory factory = new LlmClientFactory(Map.of("FAKE_OPENAI_KEY", "sk-fake-test")::get, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory);
@@ -126,7 +126,7 @@ class LlmBackedAiTaskExecutorTest {
   @Test
   void aTaskWithNoResolvableCredentialFailsLoudlyAndNeverCallsTheServer() {
     AiTaskConfig config = new AiTaskConfig(
-        "sop prompt", List.of(), 0.8, "reviewQueue", "openai-compatible", "gpt-test-model", baseUrl(), "NEVER_SET");
+        "sop prompt", List.of(), 0.8, "reviewQueue", "openai-compatible", "gpt-test-model", baseUrl(), "NEVER_SET", "");
 
     LlmClientFactory factory = new LlmClientFactory(name -> null, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory);
@@ -146,7 +146,7 @@ class LlmBackedAiTaskExecutorTest {
 
     AiTaskConfig config = new AiTaskConfig(
         "Add the numbers.", List.of("math/add"), 0.8, "reviewQueue",
-        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY");
+        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY", "");
     LlmClientFactory factory = new LlmClientFactory(Map.of("FAKE_KEY", "sk-fake")::get, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory, registry, 8);
 
@@ -171,7 +171,7 @@ class LlmBackedAiTaskExecutorTest {
 
     AiTaskConfig config = new AiTaskConfig(
         "Add the numbers, twice.", List.of("math/add"), 0.8, "reviewQueue",
-        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY");
+        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY", "");
     LlmClientFactory factory = new LlmClientFactory(Map.of("FAKE_KEY", "sk-fake")::get, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory, registry, 8);
 
@@ -192,7 +192,7 @@ class LlmBackedAiTaskExecutorTest {
 
     AiTaskConfig config = new AiTaskConfig(
         "Add the numbers.", List.of("math/add"), 0.8, "reviewQueue",
-        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY");
+        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY", "");
     LlmClientFactory factory = new LlmClientFactory(Map.of("FAKE_KEY", "sk-fake")::get, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory, registry, 3);
 
@@ -212,7 +212,7 @@ class LlmBackedAiTaskExecutorTest {
 
     AiTaskConfig config = new AiTaskConfig(
         "Try the tool.", List.of("test/alwaysFails"), 0.8, "reviewQueue",
-        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY");
+        "openai-compatible", "gpt-test-model", baseUrl(), "FAKE_KEY", "");
     LlmClientFactory factory = new LlmClientFactory(Map.of("FAKE_KEY", "sk-fake")::get, HttpClient.newHttpClient());
     LlmBackedAiTaskExecutor executor = new LlmBackedAiTaskExecutor(factory, registry, 8);
 
