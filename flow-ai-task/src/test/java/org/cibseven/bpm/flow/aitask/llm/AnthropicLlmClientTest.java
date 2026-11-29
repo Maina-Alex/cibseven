@@ -21,6 +21,11 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.cibseven.bpm.flow.tools.ToolDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,8 +92,10 @@ class AnthropicLlmClientTest {
         }""";
 
     AnthropicLlmClient client = new AnthropicLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
-    LlmCompletion completion = client.complete(new LlmRequest("claude-test-model", "You are a helpful SOP agent.", "Please decide."));
+    LlmTurn turn = client.complete(new LlmRequest("claude-test-model", "You are a helpful SOP agent.", "Please decide."));
 
+    assertThat(turn.isFinal()).isTrue();
+    LlmCompletion completion = turn.finalResult();
     assertThat(completion.output()).isEqualTo("escalate to human");
     assertThat(completion.confidence()).isEqualTo(0.41);
     assertThat(completion.recommendedDisposition()).isEqualTo("flagForReview");
@@ -135,6 +142,70 @@ class AnthropicLlmClientTest {
     assertThatThrownBy(() -> client.complete(new LlmRequest("claude-test-model", "system", "user")))
         .isInstanceOf(LlmResponseParsingException.class)
         .hasMessageContaining("529");
+  }
+
+  @Test
+  void whenRealToolsAreOfferedToolChoiceBecomesAutoAndBothTheRealToolAndEmitResultAreDeclared() throws Exception {
+    responseToSend = """
+        {
+          "content": [
+            { "type": "tool_use", "id": "toolu_1", "name": "math_add", "input": { "a": 2, "b": 3 } }
+          ]
+        }""";
+
+    ToolDescription addTool = new ToolDescription("math/add", "Adds two numbers.",
+        "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"number\"},\"b\":{\"type\":\"number\"}}}",
+        "{\"type\":\"object\"}");
+
+    AnthropicLlmClient client = new AnthropicLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
+    LlmTurn turn = client.complete(new LlmRequest("claude-test-model", "system", "user", List.of(addTool), List.of()));
+
+    assertThat(turn.isFinal()).isFalse();
+    assertThat(turn.toolCalls()).hasSize(1);
+    assertThat(turn.toolCalls().get(0).id()).isEqualTo("toolu_1");
+    assertThat(turn.toolCalls().get(0).toolPath()).isEqualTo("math/add");
+    assertThat(turn.toolCalls().get(0).arguments()).containsEntry("a", 2).containsEntry("b", 3);
+
+    JsonNode requestJson = MAPPER.readTree(capturedRequestBody);
+    assertThat(requestJson.path("tool_choice").path("type").asText()).isEqualTo("auto");
+    assertThat(requestJson.path("tools")).hasSize(2);
+    List<String> toolNames = new ArrayList<>();
+    requestJson.path("tools").forEach(tool -> toolNames.add(tool.path("name").asText()));
+    assertThat(toolNames).contains("emit_result");
+    assertThat(toolNames).anyMatch(name -> name.contains("math"));
+  }
+
+  @Test
+  void aPriorToolCallAndResultAreReplayedAsAssistantAndUserToolResultMessagesOnTheNextRequest() throws Exception {
+    responseToSend = """
+        {
+          "content": [
+            { "type": "tool_use", "name": "emit_result",
+              "input": { "output": "done", "confidence": 0.8, "recommendedDisposition": "approve" } }
+          ]
+        }""";
+
+    ToolDescription addTool = new ToolDescription("math/add", "Adds two numbers.", "{\"type\":\"object\"}", "{\"type\":\"object\"}");
+    ToolCall priorCall = new ToolCall("toolu_1", "math/add", Map.of("a", 2, "b", 3));
+    ToolCallResult priorResult = new ToolCallResult("toolu_1", "math/add", "{\"sum\":5}", false);
+
+    AnthropicLlmClient client = new AnthropicLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
+    LlmTurn turn = client.complete(new LlmRequest("claude-test-model", "system", "user", List.of(addTool),
+        List.of(new ConversationEntry(List.of(priorCall), List.of(priorResult)))));
+
+    assertThat(turn.isFinal()).isTrue();
+
+    JsonNode requestJson = MAPPER.readTree(capturedRequestBody);
+    assertThat(requestJson.path("messages")).hasSize(3);
+    JsonNode assistantMessage = requestJson.path("messages").get(1);
+    assertThat(assistantMessage.path("role").asText()).isEqualTo("assistant");
+    assertThat(assistantMessage.path("content").get(0).path("type").asText()).isEqualTo("tool_use");
+    assertThat(assistantMessage.path("content").get(0).path("id").asText()).isEqualTo("toolu_1");
+    JsonNode toolResultMessage = requestJson.path("messages").get(2);
+    assertThat(toolResultMessage.path("role").asText()).isEqualTo("user");
+    assertThat(toolResultMessage.path("content").get(0).path("type").asText()).isEqualTo("tool_result");
+    assertThat(toolResultMessage.path("content").get(0).path("tool_use_id").asText()).isEqualTo("toolu_1");
+    assertThat(toolResultMessage.path("content").get(0).path("content").asText()).isEqualTo("{\"sum\":5}");
   }
 
 }

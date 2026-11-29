@@ -20,7 +20,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
+import org.cibseven.bpm.flow.tools.ToolDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,8 +87,10 @@ class OpenAiCompatibleLlmClientTest {
         }""";
 
     OpenAiCompatibleLlmClient client = new OpenAiCompatibleLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
-    LlmCompletion completion = client.complete(new LlmRequest("gpt-test-model", "You are a helpful SOP agent.", "Please decide."));
+    LlmTurn turn = client.complete(new LlmRequest("gpt-test-model", "You are a helpful SOP agent.", "Please decide."));
 
+    assertThat(turn.isFinal()).isTrue();
+    LlmCompletion completion = turn.finalResult();
     assertThat(completion.output()).isEqualTo("approve this request");
     assertThat(completion.confidence()).isEqualTo(0.92);
     assertThat(completion.recommendedDisposition()).isEqualTo("approve");
@@ -129,6 +134,75 @@ class OpenAiCompatibleLlmClientTest {
     assertThatThrownBy(() -> client.complete(new LlmRequest("gpt-test-model", "system", "user")))
         .isInstanceOf(LlmResponseParsingException.class)
         .hasMessageContaining("recommendedDisposition");
+  }
+
+  @Test
+  void whenToolsAreOfferedTheRequestDeclaresThemAndOmitsJsonModeAndAToolCallResponseParsesIntoRequestingTools() throws Exception {
+    responseToSend = """
+        {
+          "choices": [
+            {
+              "message": {
+                "tool_calls": [
+                  { "id": "call-1", "type": "function", "function": {
+                      "name": "math_add", "arguments": "{\\"a\\":2,\\"b\\":3}" } }
+                ]
+              }
+            }
+          ]
+        }""";
+
+    ToolDescription addTool = new ToolDescription("math/add", "Adds two numbers.",
+        "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"number\"},\"b\":{\"type\":\"number\"}}}",
+        "{\"type\":\"object\",\"properties\":{\"sum\":{\"type\":\"number\"}}}");
+
+    OpenAiCompatibleLlmClient client = new OpenAiCompatibleLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
+    LlmTurn turn = client.complete(new LlmRequest("gpt-test-model", "system", "user", List.of(addTool), List.of()));
+
+    assertThat(turn.isFinal()).isFalse();
+    assertThat(turn.toolCalls()).hasSize(1);
+    assertThat(turn.toolCalls().get(0).id()).isEqualTo("call-1");
+    assertThat(turn.toolCalls().get(0).toolPath()).isEqualTo("math/add");
+    assertThat(turn.toolCalls().get(0).arguments()).containsEntry("a", 2).containsEntry("b", 3);
+
+    JsonNode requestJson = MAPPER.readTree(capturedRequestBody);
+    assertThat(requestJson.has("response_format")).isFalse();
+    assertThat(requestJson.path("tools")).hasSize(1);
+    JsonNode function = requestJson.path("tools").get(0).path("function");
+    assertThat(function.path("name").asText()).doesNotContain("/");
+    assertThat(function.path("description").asText()).isEqualTo("Adds two numbers.");
+    assertThat(function.path("parameters").path("type").asText()).isEqualTo("object");
+  }
+
+  @Test
+  void aPriorToolCallAndResultAreReplayedAsAssistantAndToolMessagesOnTheNextRequest() throws Exception {
+    responseToSend = """
+        {
+          "choices": [
+            { "message": { "content": "{\\"output\\":\\"done\\",\\"confidence\\":0.8,\\"recommendedDisposition\\":\\"approve\\"}" } }
+          ]
+        }""";
+
+    ToolDescription addTool = new ToolDescription("math/add", "Adds two numbers.",
+        "{\"type\":\"object\"}", "{\"type\":\"object\"}");
+    ToolCall priorCall = new ToolCall("call-1", "math/add", Map.of("a", 2, "b", 3));
+    ToolCallResult priorResult = new ToolCallResult("call-1", "math/add", "{\"sum\":5}", false);
+
+    OpenAiCompatibleLlmClient client = new OpenAiCompatibleLlmClient(baseUrl(), "fake-test-key", HttpClient.newHttpClient());
+    LlmTurn turn = client.complete(new LlmRequest("gpt-test-model", "system", "user", List.of(addTool),
+        List.of(new ConversationEntry(List.of(priorCall), List.of(priorResult)))));
+
+    assertThat(turn.isFinal()).isTrue();
+
+    JsonNode requestJson = MAPPER.readTree(capturedRequestBody);
+    assertThat(requestJson.path("messages")).hasSize(4);
+    JsonNode assistantMessage = requestJson.path("messages").get(2);
+    assertThat(assistantMessage.path("role").asText()).isEqualTo("assistant");
+    assertThat(assistantMessage.path("tool_calls").get(0).path("id").asText()).isEqualTo("call-1");
+    JsonNode toolMessage = requestJson.path("messages").get(3);
+    assertThat(toolMessage.path("role").asText()).isEqualTo("tool");
+    assertThat(toolMessage.path("tool_call_id").asText()).isEqualTo("call-1");
+    assertThat(toolMessage.path("content").asText()).isEqualTo("{\"sum\":5}");
   }
 
 }

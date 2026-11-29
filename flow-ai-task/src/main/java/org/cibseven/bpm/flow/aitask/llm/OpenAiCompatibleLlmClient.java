@@ -18,7 +18,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
+import org.cibseven.bpm.flow.tools.ToolDescription;
+
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -27,11 +33,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 /**
  * Chat Completions client for OpenAI itself and any OpenAI-compatible endpoint (Azure OpenAI,
  * a self-hosted gateway) — they all share this request/response shape, differing only in
- * {@code baseUrl}. Forces the response to be valid JSON via {@code response_format:
- * json_object}; the caller's own system prompt is responsible for instructing the model to
- * produce the {@code output}/{@code confidence}/{@code recommendedDisposition} shape — this
- * mode only guarantees syntactically valid JSON, not a particular schema (unlike
- * {@link AnthropicLlmClient}'s forced tool-use, which enforces the schema structurally).
+ * {@code baseUrl}. When {@link LlmRequest#availableTools()} is empty, forces the response to be
+ * valid JSON via {@code response_format: json_object} and parses a final answer directly — the
+ * same single-shot behavior as before tool-calling existed. When tools are offered, this client
+ * declares them via OpenAI's native {@code tools}/{@code tool_calls} mechanism instead, and
+ * deliberately omits {@code response_format: json_object} in that case: the two aren't
+ * guaranteed compatible across every OpenAI-compatible backend, so when a tool call is possible
+ * this client relies on the system prompt's own instructions for the eventual final answer's
+ * shape (still parsed and validated the same way by {@link StructuredResult}).
  */
 public class OpenAiCompatibleLlmClient implements LlmClient {
 
@@ -48,13 +57,29 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
   }
 
   @Override
-  public LlmCompletion complete(LlmRequest request) {
+  public LlmTurn complete(LlmRequest request) {
+    ToolNameMapping toolNames = ToolNameMapping.of(request.availableTools());
+
     ObjectNode body = MAPPER.createObjectNode();
     body.put("model", request.model());
     ArrayNode messages = body.putArray("messages");
     messages.addObject().put("role", "system").put("content", request.systemPrompt());
     messages.addObject().put("role", "user").put("content", request.userMessage());
-    body.putObject("response_format").put("type", "json_object");
+    appendPriorTurns(messages, request.priorTurns(), toolNames);
+
+    if (request.availableTools().isEmpty()) {
+      body.putObject("response_format").put("type", "json_object");
+    } else {
+      ArrayNode tools = body.putArray("tools");
+      for (ToolDescription tool : request.availableTools()) {
+        ObjectNode toolNode = tools.addObject();
+        toolNode.put("type", "function");
+        ObjectNode function = toolNode.putObject("function");
+        function.put("name", toolNames.nameFor(tool.path()));
+        function.put("description", tool.description());
+        function.set("parameters", parseJson(tool.inputSchema(), "tool input schema for " + tool.path()));
+      }
+    }
 
     String responseBody = send(body);
 
@@ -63,13 +88,68 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
     if (!choices.isArray() || choices.isEmpty()) {
       throw new LlmResponseParsingException("OpenAI-compatible response has no choices: " + responseBody);
     }
-    String content = choices.get(0).path("message").path("content").asText(null);
+    JsonNode message = choices.get(0).path("message");
+
+    JsonNode toolCallsNode = message.path("tool_calls");
+    if (toolCallsNode.isArray() && !toolCallsNode.isEmpty()) {
+      return LlmTurn.requestingTools(readToolCalls(toolCallsNode, toolNames));
+    }
+
+    String content = message.path("content").asText(null);
     if (content == null) {
       throw new LlmResponseParsingException("OpenAI-compatible response's choices[0].message.content is missing: " + responseBody);
     }
 
     JsonNode structured = parseJson(content, "OpenAI-compatible message content");
-    return StructuredResult.fromJson(structured, content);
+    return LlmTurn.finalAnswer(StructuredResult.fromJson(structured, content));
+  }
+
+  private void appendPriorTurns(ArrayNode messages, List<ConversationEntry> priorTurns, ToolNameMapping toolNames) {
+    for (ConversationEntry entry : priorTurns) {
+      ObjectNode assistantMessage = messages.addObject();
+      assistantMessage.put("role", "assistant");
+      assistantMessage.putNull("content");
+      ArrayNode toolCallsArray = assistantMessage.putArray("tool_calls");
+      for (ToolCall call : entry.toolCalls()) {
+        ObjectNode toolCallNode = toolCallsArray.addObject();
+        toolCallNode.put("id", call.id());
+        toolCallNode.put("type", "function");
+        ObjectNode function = toolCallNode.putObject("function");
+        function.put("name", toolNames.nameFor(call.toolPath()));
+        function.put("arguments", writeJson(call.arguments()));
+      }
+      for (ToolCallResult result : entry.toolResults()) {
+        ObjectNode toolResultMessage = messages.addObject();
+        toolResultMessage.put("role", "tool");
+        toolResultMessage.put("tool_call_id", result.toolCallId());
+        toolResultMessage.put("content", result.resultJson());
+      }
+    }
+  }
+
+  private List<ToolCall> readToolCalls(JsonNode toolCallsNode, ToolNameMapping toolNames) {
+    List<ToolCall> calls = new ArrayList<>();
+    for (JsonNode toolCallNode : toolCallsNode) {
+      String id = toolCallNode.path("id").asText(null);
+      JsonNode function = toolCallNode.path("function");
+      String name = function.path("name").asText(null);
+      if (id == null || name == null) {
+        throw new LlmResponseParsingException("OpenAI-compatible tool_calls entry is missing id/function.name: " + toolCallNode);
+      }
+      String argumentsJson = function.path("arguments").asText("{}");
+      Map<String, Object> arguments = readArguments(argumentsJson);
+      calls.add(new ToolCall(id, toolNames.pathFor(name), arguments));
+    }
+    return calls;
+  }
+
+  private Map<String, Object> readArguments(String argumentsJson) {
+    try {
+      return MAPPER.readValue(argumentsJson, new TypeReference<Map<String, Object>>() {
+      });
+    } catch (Exception e) {
+      throw new LlmResponseParsingException("Could not parse tool_call function.arguments as a JSON object: " + argumentsJson, e);
+    }
   }
 
   private String send(ObjectNode body) {
@@ -104,6 +184,14 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
       return MAPPER.readTree(text);
     } catch (Exception e) {
       throw new LlmResponseParsingException("Could not parse " + what + " as JSON: " + text, e);
+    }
+  }
+
+  private static String writeJson(Object value) {
+    try {
+      return MAPPER.writeValueAsString(value);
+    } catch (Exception e) {
+      throw new LlmResponseParsingException("Could not serialize tool call arguments back to JSON", e);
     }
   }
 

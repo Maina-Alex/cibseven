@@ -14,14 +14,16 @@
 package org.cibseven.bpm.flow.aitask.llm;
 
 /**
- * Talks to exactly one LLM provider's API and returns a structured completion. Sits below
+ * Talks to exactly one LLM provider's API for one turn and returns either a final structured
+ * completion or the tool calls the model wants made first — see {@link LlmTurn}. Sits below
  * {@link org.cibseven.bpm.flow.aitask.llm.LlmBackedAiTaskExecutor}, which owns the SOP-prompt
- * orchestration and confidence-threshold gate; an {@code LlmClient} implementation owns nothing
- * but one provider's request/response wire format. {@link LlmClientFactory} resolves which
- * implementation to use per task, from that task's own {@code AiTaskConfig}.
+ * orchestration, the tool-calling loop, and the confidence-threshold gate; an {@code LlmClient}
+ * implementation owns nothing but one provider's request/response wire format for a single
+ * turn. {@link LlmClientFactory} resolves which implementation to use per task, from that
+ * task's own {@code AiTaskConfig}.
  */
 public interface LlmClient {
 
-  LlmCompletion complete(LlmRequest request);
+  LlmTurn complete(LlmRequest request);
 
 }

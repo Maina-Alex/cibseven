@@ -18,7 +18,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
+import org.cibseven.bpm.flow.tools.ToolDescription;
+
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -27,11 +33,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 /**
  * Messages API client for Anthropic Claude models. Unlike {@link OpenAiCompatibleLlmClient}'s
  * JSON mode, Anthropic has no "force the whole response to be JSON" switch — instead this
- * client declares a single {@code emit_result} tool whose {@code input_schema} exactly matches
- * {@link LlmCompletion}'s three fields, and forces {@code tool_choice} to that tool. The model
- * can then only respond by calling it, and Claude's tool-use mechanism guarantees the
- * arguments structurally match the schema — a stronger guarantee than OpenAI's JSON mode,
- * which only guarantees valid JSON syntax, not a particular shape.
+ * client always declares a single {@code emit_result} tool whose {@code input_schema} exactly
+ * matches {@link LlmCompletion}'s three fields, which doubles as "the model is done, here's the
+ * final answer." When {@link LlmRequest#availableTools()} is empty, {@code tool_choice} is
+ * forced to {@code emit_result} (the original single-shot behavior, unchanged): the model can
+ * only respond by calling it, and Claude's tool-use mechanism guarantees the arguments
+ * structurally match the schema. When real tools are offered too, {@code tool_choice} switches
+ * to {@code auto} so the model may call any of them or, once ready, call {@code emit_result} to
+ * finish — {@link StructuredResult} still validates the required fields regardless of how
+ * strongly either mode is actually enforced by the provider.
  */
 public class AnthropicLlmClient implements LlmClient {
 
@@ -50,7 +60,9 @@ public class AnthropicLlmClient implements LlmClient {
   }
 
   @Override
-  public LlmCompletion complete(LlmRequest request) {
+  public LlmTurn complete(LlmRequest request) {
+    ToolNameMapping toolNames = ToolNameMapping.of(request.availableTools());
+
     ObjectNode body = MAPPER.createObjectNode();
     body.put("model", request.model());
     body.put("max_tokens", 1024);
@@ -58,12 +70,19 @@ public class AnthropicLlmClient implements LlmClient {
 
     ArrayNode messages = body.putArray("messages");
     messages.addObject().put("role", "user").put("content", request.userMessage());
+    appendPriorTurns(messages, request.priorTurns(), toolNames);
 
     ArrayNode tools = body.putArray("tools");
-    ObjectNode tool = tools.addObject();
-    tool.put("name", RESULT_TOOL_NAME);
-    tool.put("description", "Emit the structured result of this task.");
-    ObjectNode inputSchema = tool.putObject("input_schema");
+    for (ToolDescription tool : request.availableTools()) {
+      ObjectNode toolNode = tools.addObject();
+      toolNode.put("name", toolNames.nameFor(tool.path()));
+      toolNode.put("description", tool.description());
+      toolNode.set("input_schema", parseJson(tool.inputSchema(), "tool input schema for " + tool.path()));
+    }
+    ObjectNode resultTool = tools.addObject();
+    resultTool.put("name", RESULT_TOOL_NAME);
+    resultTool.put("description", "Emit the structured result of this task.");
+    ObjectNode inputSchema = resultTool.putObject("input_schema");
     inputSchema.put("type", "object");
     ObjectNode properties = inputSchema.putObject("properties");
     properties.putObject("output").put("type", "string");
@@ -72,7 +91,11 @@ public class AnthropicLlmClient implements LlmClient {
     ArrayNode required = inputSchema.putArray("required");
     required.add("output").add("confidence").add("recommendedDisposition");
 
-    body.putObject("tool_choice").put("type", "tool").put("name", RESULT_TOOL_NAME);
+    if (request.availableTools().isEmpty()) {
+      body.putObject("tool_choice").put("type", "tool").put("name", RESULT_TOOL_NAME);
+    } else {
+      body.putObject("tool_choice").put("type", "auto");
+    }
 
     String responseBody = send(body);
 
@@ -81,13 +104,72 @@ public class AnthropicLlmClient implements LlmClient {
     if (!content.isArray()) {
       throw new LlmResponseParsingException("Anthropic response has no content array: " + responseBody);
     }
+
     for (JsonNode block : content) {
       if ("tool_use".equals(block.path("type").asText(null)) && RESULT_TOOL_NAME.equals(block.path("name").asText(null))) {
-        return StructuredResult.fromJson(block.path("input"), responseBody);
+        return LlmTurn.finalAnswer(StructuredResult.fromJson(block.path("input"), responseBody));
       }
     }
+
+    List<ToolCall> toolCalls = readToolCalls(content, toolNames);
+    if (!toolCalls.isEmpty()) {
+      return LlmTurn.requestingTools(toolCalls);
+    }
+
     throw new LlmResponseParsingException(
         "Anthropic response contains no '" + RESULT_TOOL_NAME + "' tool_use block: " + responseBody);
+  }
+
+  private void appendPriorTurns(ArrayNode messages, List<ConversationEntry> priorTurns, ToolNameMapping toolNames) {
+    for (ConversationEntry entry : priorTurns) {
+      ObjectNode assistantMessage = messages.addObject();
+      assistantMessage.put("role", "assistant");
+      ArrayNode assistantContent = assistantMessage.putArray("content");
+      for (ToolCall call : entry.toolCalls()) {
+        ObjectNode toolUse = assistantContent.addObject();
+        toolUse.put("type", "tool_use");
+        toolUse.put("id", call.id());
+        toolUse.put("name", toolNames.nameFor(call.toolPath()));
+        toolUse.set("input", MAPPER.valueToTree(call.arguments()));
+      }
+
+      ObjectNode toolResultMessage = messages.addObject();
+      toolResultMessage.put("role", "user");
+      ArrayNode toolResultContent = toolResultMessage.putArray("content");
+      for (ToolCallResult result : entry.toolResults()) {
+        ObjectNode toolResult = toolResultContent.addObject();
+        toolResult.put("type", "tool_result");
+        toolResult.put("tool_use_id", result.toolCallId());
+        toolResult.put("content", result.resultJson());
+        if (result.isError()) {
+          toolResult.put("is_error", true);
+        }
+      }
+    }
+  }
+
+  private List<ToolCall> readToolCalls(JsonNode content, ToolNameMapping toolNames) {
+    List<ToolCall> calls = new ArrayList<>();
+    for (JsonNode block : content) {
+      if (!"tool_use".equals(block.path("type").asText(null))) {
+        continue;
+      }
+      String name = block.path("name").asText(null);
+      if (RESULT_TOOL_NAME.equals(name)) {
+        continue;
+      }
+      String id = block.path("id").asText(null);
+      if (id == null || name == null) {
+        throw new LlmResponseParsingException("Anthropic tool_use block is missing id/name: " + block);
+      }
+      calls.add(new ToolCall(id, toolNames.pathFor(name), readArguments(block.path("input"))));
+    }
+    return calls;
+  }
+
+  private Map<String, Object> readArguments(JsonNode input) {
+    return MAPPER.convertValue(input, new TypeReference<Map<String, Object>>() {
+    });
   }
 
   private String send(ObjectNode body) {
@@ -123,6 +205,14 @@ public class AnthropicLlmClient implements LlmClient {
       return MAPPER.readTree(text);
     } catch (Exception e) {
       throw new LlmResponseParsingException("Could not parse Anthropic response body as JSON: " + text, e);
+    }
+  }
+
+  private static JsonNode parseJson(String text, String what) {
+    try {
+      return MAPPER.readTree(text);
+    } catch (Exception e) {
+      throw new LlmResponseParsingException("Could not parse " + what + " as JSON: " + text, e);
     }
   }
 
