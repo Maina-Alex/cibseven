@@ -37,6 +37,25 @@
       <version>${project.version}</version>
     </dependency>
 
+    <!-- Request/response JSON for LlmBackedAiTaskExecutor's own OpenAI-compatible/Anthropic
+         clients (java.net.http.HttpClient for transport, no new HTTP dependency needed).
+         Already present transitively via cibseven-connect-ai-agent -> langchain4j-open-ai, but
+         declared directly since this module's code imports it directly (see
+         dependency:analyze), pinned to parent/pom.xml's version.jackson rather than inherited
+         as a property: flow-* modules parent off cibseven-root directly, not cibseven-parent,
+         for the same reason hibernate-core/liquibase-core/testcontainers/surefire are pinned
+         locally elsewhere in this plan's modules. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-core</artifactId>
+      <version>2.21.8</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>2.21.8</version>
+    </dependency>
+
     <dependency>
       <groupId>org.cibseven.bpm</groupId>
       <artifactId>cibseven-engine</artifactId>

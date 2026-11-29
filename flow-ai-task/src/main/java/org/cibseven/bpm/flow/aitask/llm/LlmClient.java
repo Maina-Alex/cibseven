@@ -1,0 +1,27 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.cibseven.bpm.flow.aitask.llm;
+
+/**
+ * Talks to exactly one LLM provider's API and returns a structured completion. Sits below
+ * {@link org.cibseven.bpm.flow.aitask.llm.LlmBackedAiTaskExecutor}, which owns the SOP-prompt
+ * orchestration and confidence-threshold gate; an {@code LlmClient} implementation owns nothing
+ * but one provider's request/response wire format. {@link LlmClientFactory} resolves which
+ * implementation to use per task, from that task's own {@code AiTaskConfig}.
+ */
+public interface LlmClient {
+
+  LlmCompletion complete(LlmRequest request);
+
+}

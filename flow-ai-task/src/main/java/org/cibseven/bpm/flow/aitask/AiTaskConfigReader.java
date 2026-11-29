@@ -68,8 +68,13 @@ public final class AiTaskConfigReader {
         : Arrays.stream(toolPathsValue.split(",")).map(String::trim).toList();
     double confidenceThreshold = Double.parseDouble(properties.getOrDefault("confidenceThreshold", "1.0"));
     String handoverQueue = properties.getOrDefault("handoverQueue", "");
+    String llmProvider = properties.getOrDefault("llmProvider", "");
+    String llmModel = properties.getOrDefault("llmModel", "");
+    String llmEndpoint = properties.getOrDefault("llmEndpoint", "");
+    String llmCredentialEnvVar = properties.getOrDefault("llmCredentialEnvVar", "");
 
-    return new AiTaskConfig(sopPrompt, toolPaths, confidenceThreshold, handoverQueue);
+    return new AiTaskConfig(sopPrompt, toolPaths, confidenceThreshold, handoverQueue,
+        llmProvider, llmModel, llmEndpoint, llmCredentialEnvVar);
   }
 
 }

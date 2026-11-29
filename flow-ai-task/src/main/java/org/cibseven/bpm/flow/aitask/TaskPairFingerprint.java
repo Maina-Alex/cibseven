@@ -18,9 +18,12 @@ import java.util.List;
 /**
  * Identity of an AI Task's behavior-defining configuration, derived only from the
  * {@link AiTaskConfig} fields that actually change what the AI does: the SOP prompt, the
- * confidence threshold, and which tools it may call. {@code handoverQueue} is deliberately
- * excluded — it only changes where a low-confidence result is routed, not how the AI judges
- * or what it's allowed to do, so changing it alone should not invalidate graduation history.
+ * confidence threshold, which tools it may call, and which LLM provider/model answers it —
+ * switching models changes calibration and capability just as much as changing the prompt
+ * does. {@code handoverQueue}, {@code llmEndpoint}, and {@code llmCredentialEnvVar} are
+ * deliberately excluded — they only change where a result is routed or how the executor
+ * connects to the same model, not how the AI judges or what it's allowed to do, so changing
+ * them alone should not invalidate graduation history.
  *
  * <p>Two deployed versions of the same process-definition key whose AI Task carries an equal
  * fingerprint describe the same AI behavior, so graduation analytics may pool their history
@@ -28,10 +31,12 @@ import java.util.List;
  * history must not be compared against (or pooled with) an earlier version's — see
  * {@link GraduationHistoryQueryService}.
  */
-public record TaskPairFingerprint(String sopPrompt, double confidenceThreshold, List<String> toolPaths) {
+public record TaskPairFingerprint(
+    String sopPrompt, double confidenceThreshold, List<String> toolPaths, String llmProvider, String llmModel) {
 
   public static TaskPairFingerprint of(AiTaskConfig config) {
-    return new TaskPairFingerprint(config.sopPrompt(), config.confidenceThreshold(), config.toolPaths());
+    return new TaskPairFingerprint(
+        config.sopPrompt(), config.confidenceThreshold(), config.toolPaths(), config.llmProvider(), config.llmModel());
   }
 
 }
