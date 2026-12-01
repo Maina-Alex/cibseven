@@ -40,7 +40,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * deliberately omits {@code response_format: json_object} in that case: the two aren't
  * guaranteed compatible across every OpenAI-compatible backend, so when a tool call is possible
  * this client relies on the system prompt's own instructions for the eventual final answer's
- * shape (still parsed and validated the same way by {@link StructuredResult}).
+ * shape (still parsed and validated the same way by {@link StructuredResult}). Unlike
+ * {@link AnthropicLlmClient}/{@code BedrockLlmClient}'s {@code emit_result} tool schema,
+ * {@code json_object} mode has no field-level schema to attach an {@code enum} constraint to —
+ * {@code recommendedDisposition}'s "approve"/"reject" vocabulary is enforced here only via the
+ * system prompt's own instructions (see {@code LlmBackedAiTaskExecutor.FORMAT_INSTRUCTIONS}) and
+ * {@link org.cibseven.bpm.flow.aitask.AiTaskBehavior}'s own validation backstop, not an
+ * API-enforced schema the way the other two providers get.
  */
 public class OpenAiCompatibleLlmClient implements LlmClient {
 

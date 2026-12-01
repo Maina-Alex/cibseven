@@ -114,6 +114,9 @@ class AnthropicLlmClientTest {
     JsonNode schema = requestJson.path("tools").get(0).path("input_schema");
     assertThat(schema.path("required")).extracting(JsonNode::asText)
         .containsExactlyInAnyOrder("output", "confidence", "recommendedDisposition");
+    assertThat(schema.path("properties").path("recommendedDisposition").path("enum"))
+        .extracting(JsonNode::asText)
+        .containsExactlyInAnyOrder("approve", "reject");
   }
 
   @Test

@@ -41,7 +41,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * structurally match the schema. When real tools are offered too, {@code tool_choice} switches
  * to {@code auto} so the model may call any of them or, once ready, call {@code emit_result} to
  * finish — {@link StructuredResult} still validates the required fields regardless of how
- * strongly either mode is actually enforced by the provider.
+ * strongly either mode is actually enforced by the provider. {@code recommendedDisposition}'s
+ * schema property itself declares {@code enum: ["approve", "reject"]}, a real, API-enforced
+ * constraint on top of {@link org.cibseven.bpm.flow.aitask.AiTaskBehavior}'s own validation —
+ * not the only enforcement, but one fewer way to end up with a wrong value in the first place.
  */
 public class AnthropicLlmClient implements LlmClient {
 
@@ -87,7 +90,9 @@ public class AnthropicLlmClient implements LlmClient {
     ObjectNode properties = inputSchema.putObject("properties");
     properties.putObject("output").put("type", "string");
     properties.putObject("confidence").put("type", "number");
-    properties.putObject("recommendedDisposition").put("type", "string");
+    ObjectNode recommendedDisposition = properties.putObject("recommendedDisposition");
+    recommendedDisposition.put("type", "string");
+    recommendedDisposition.putArray("enum").add("approve").add("reject");
     ArrayNode required = inputSchema.putArray("required");
     required.add("output").add("confidence").add("recommendedDisposition");
 

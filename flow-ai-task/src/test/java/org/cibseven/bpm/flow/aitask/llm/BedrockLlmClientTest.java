@@ -121,6 +121,9 @@ class BedrockLlmClientTest {
     JsonNode schema = requestJson.path("toolConfig").path("tools").get(0).path("toolSpec").path("inputSchema").path("json");
     assertThat(schema.path("required")).extracting(JsonNode::asText)
         .containsExactlyInAnyOrder("output", "confidence", "recommendedDisposition");
+    assertThat(schema.path("properties").path("recommendedDisposition").path("enum"))
+        .extracting(JsonNode::asText)
+        .containsExactlyInAnyOrder("approve", "reject");
   }
 
   @Test

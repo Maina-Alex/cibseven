@@ -23,6 +23,15 @@ import org.cibseven.bpm.engine.delegate.JavaDelegate;
  * {@code recommendedDisposition}/{@code handoverQueue} carry what the handover branch's
  * Human Task needs.
  *
+ * <p>{@code recommendedDisposition} must be one of {@link AiTaskDisposition}'s sanctioned
+ * values — the same shared business vocabulary a human sees on the handover Human Task's own
+ * completion, not a separate meta-vocabulary. An {@link AiTaskExecutor} that returns anything
+ * else fails this delegate loudly via {@link UnsanctionedDispositionException} rather than
+ * silently coercing it. On handover specifically, {@code aiHandoverReason} is also set: a
+ * human-readable sentence explaining that an AI agent reviewed the task, what it recommended,
+ * and why its confidence fell short of the required threshold — so a reviewer opening the task
+ * doesn't have to interpret raw confidence/threshold numbers themselves.
+ *
  * <p>Wired via {@code camunda:class}, so it is instantiated by unmanaged reflection per
  * execution with no DI container available; {@link #setExecutor(AiTaskExecutor)} is the
  * static-singleton-accessor wiring point application startup code uses to plug in a real
@@ -44,6 +53,10 @@ public class AiTaskBehavior implements JavaDelegate {
     AiTaskConfig config = AiTaskConfigReader.readFrom(execution);
     AiTaskResult result = executor.execute(config, execution.getVariables());
 
+    if (!AiTaskDisposition.isSanctioned(result.recommendedDisposition())) {
+      throw new UnsanctionedDispositionException(result.recommendedDisposition());
+    }
+
     boolean confidenceMet = result.confidence() >= config.confidenceThreshold();
 
     execution.setVariable("aiOutput", result.output());
@@ -52,7 +65,19 @@ public class AiTaskBehavior implements JavaDelegate {
     execution.setVariable("recommendedDisposition", result.recommendedDisposition());
     if (!confidenceMet) {
       execution.setVariable("handoverQueue", config.handoverQueue());
+      execution.setVariable("aiHandoverReason", buildHandoverReason(result, config));
     }
+  }
+
+  private static String buildHandoverReason(AiTaskResult result, AiTaskConfig config) {
+    return String.format(
+        "An AI agent reviewed this task and recommends \"%s\", but is escalating it for human "
+            + "review because its confidence (%.0f%%) did not meet the required threshold "
+            + "(%.0f%%). The AI's reasoning: %s",
+        result.recommendedDisposition(),
+        result.confidence() * 100,
+        config.confidenceThreshold() * 100,
+        result.output());
   }
 
 }

@@ -14,6 +14,7 @@
 package org.cibseven.bpm.flow.aitask;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 
@@ -105,6 +106,49 @@ class AiTaskBehaviorTest extends PluggableProcessEngineTest {
 
     assertThat(runtimeService.getVariable(instance.getId(), "recommendedDisposition")).isEqualTo("approve");
     assertThat(runtimeService.getVariable(instance.getId(), "aiConfidenceMet")).isEqualTo(false);
+
+    Object handoverReason = runtimeService.getVariable(instance.getId(), "aiHandoverReason");
+    assertThat(handoverReason).isInstanceOf(String.class);
+    String reason = (String) handoverReason;
+    assertThat(reason)
+        .contains("AI agent")
+        .contains("\"approve\"")
+        .contains("30%")
+        .contains("80%")
+        .contains("ai-generated-output");
+  }
+
+  @Test
+  void autoResolvePathDoesNotSetTheHandoverReasonVariable() {
+    deployment = repositoryService.createDeployment().addString("aiTaskProcess.bpmn", PROCESS_XML).deploy();
+
+    ProcessInstance instance = runtimeService.startProcessInstanceByKey("aiTaskProcess", Map.of("forcedConfidence", 0.95));
+
+    assertThat(historyService.createHistoricVariableInstanceQuery()
+        .processInstanceId(instance.getId()).variableName("aiHandoverReason").count()).isZero();
+  }
+
+  @Test
+  void anExecutorReturningADispositionOutsideTheSanctionedVocabularyFailsLoudly() {
+    AiTaskBehavior.setExecutor((config, variables) -> new AiTaskResult("output", 0.95, "maybeApprove"));
+    deployment = repositoryService.createDeployment().addString("aiTaskProcess.bpmn", PROCESS_XML).deploy();
+
+    assertThatThrownBy(() -> runtimeService.startProcessInstanceByKey("aiTaskProcess", Map.of("forcedConfidence", 0.95)))
+        .isInstanceOf(UnsanctionedDispositionException.class)
+        .hasMessageContaining("maybeApprove")
+        .hasMessageContaining("approve, reject");
+  }
+
+  @Test
+  void bothSanctionedDispositionsFlowThroughNormallyOnAutoResolve() {
+    AiTaskBehavior.setExecutor((config, variables) -> new AiTaskResult("output", 0.95, "reject"));
+    deployment = repositoryService.createDeployment().addString("aiTaskProcess.bpmn", PROCESS_XML).deploy();
+
+    ProcessInstance instance = runtimeService.startProcessInstanceByKey("aiTaskProcess", Map.of("forcedConfidence", 0.95));
+
+    assertThat(historyService.createHistoricVariableInstanceQuery()
+        .processInstanceId(instance.getId()).variableName("recommendedDisposition").singleResult().getValue())
+        .isEqualTo("reject");
   }
 
 }

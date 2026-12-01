@@ -59,7 +59,9 @@ import software.amazon.awssdk.services.bedrockruntime.model.ToolUseBlock;
  * {@code emit_result}; once real tools join it, {@code toolChoice} switches to {@code auto} so
  * the model may call any of them before eventually calling {@code emit_result} to finish. As
  * with the other two clients, {@link StructuredResult} validates the required fields regardless
- * of how strictly any given model actually honors a forced tool choice.
+ * of how strictly any given model actually honors a forced tool choice. {@code
+ * recommendedDisposition}'s schema property itself declares {@code enum: ["approve", "reject"]},
+ * same real API-enforced constraint {@link AnthropicLlmClient} declares.
  *
  * <p>Unlike {@code OpenAiCompatibleLlmClient}/{@code AnthropicLlmClient} (a plain
  * {@code java.net.http.HttpClient} shared across every task from one {@link LlmClientFactory}),
@@ -198,7 +200,9 @@ public class BedrockLlmClient implements LlmClient {
     ObjectNode properties = schema.putObject("properties");
     properties.putObject("output").put("type", "string");
     properties.putObject("confidence").put("type", "number");
-    properties.putObject("recommendedDisposition").put("type", "string");
+    ObjectNode recommendedDisposition = properties.putObject("recommendedDisposition");
+    recommendedDisposition.put("type", "string");
+    recommendedDisposition.putArray("enum").add("approve").add("reject");
     ArrayNode required = schema.putArray("required");
     required.add("output").add("confidence").add("recommendedDisposition");
     return BedrockDocuments.fromJson(schema);

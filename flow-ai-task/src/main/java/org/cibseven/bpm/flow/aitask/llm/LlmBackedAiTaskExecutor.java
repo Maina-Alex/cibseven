@@ -62,7 +62,7 @@ public class LlmBackedAiTaskExecutor implements AiTaskExecutor {
       Respond with a JSON object describing the result of this task, with exactly these fields:
       - "output": a string with your findings or answer.
       - "confidence": a number from 0.0 to 1.0, how confident you are in "recommendedDisposition".
-      - "recommendedDisposition": the disposition you recommend for this task.
+      - "recommendedDisposition": exactly "approve" or "reject" — no other value is allowed.
       Do not include any other fields or any text outside the JSON object.""";
 
   private final LlmClientFactory clientFactory;
